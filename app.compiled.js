@@ -1051,6 +1051,7 @@ function App() {
         onRouteHover: (id, e) => {
           const route = window.Mode2Pathways?.PATHWAYS.find(p => p.id === id);
           setRouteHover3D(route && e ? {
+            id,
             ja: route.ja,
             color: route.color,
             x: e.clientX,
@@ -3031,7 +3032,7 @@ function App() {
     mobile: mobile
   }), /*#__PURE__*/React.createElement(Toast, {
     msg: toast
-  }), atlasMode === 'pathways' && routeHover3D && /*#__PURE__*/React.createElement("div", {
+  }), atlasMode === 'pathways' && mode2Panel === 'routes' && selectedTracts.includes(routeHover3D?.id) && /*#__PURE__*/React.createElement("div", {
     className: "atlas-m2-route-tip",
     role: "tooltip",
     style: {
@@ -3039,7 +3040,7 @@ function App() {
       top: Math.min(window.innerHeight - 38, routeHover3D.y + 12),
       borderColor: routeHover3D.color
     }
-  }, routeHover3D.ja), hoverNode && (atlasMode === 'anatomy' ? mode1Hover : !selNode) && /*#__PURE__*/React.createElement("div", {
+  }, routeHover3D.ja), hoverNode && (atlasMode === 'anatomy' ? mode1Hover : !selNode && !(atlasMode === 'pathways' && mode2Panel === 'routes')) && /*#__PURE__*/React.createElement("div", {
     role: "tooltip",
     style: {
       position: 'absolute',

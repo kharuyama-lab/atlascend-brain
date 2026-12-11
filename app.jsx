@@ -617,7 +617,7 @@ function App() {
       },
       onRouteHover:(id,e)=>{
         const route=window.Mode2Pathways?.PATHWAYS.find(p=>p.id===id);
-        setRouteHover3D(route&&e?{ja:route.ja,color:route.color,x:e.clientX,y:e.clientY}:null);
+        setRouteHover3D(route&&e?{id,ja:route.ja,color:route.color,x:e.clientX,y:e.clientY}:null);
         if(route){clearTimeout(hoverTimerRef.current);setHover(null);}
       },
       onHover: (id,event) => {
@@ -1676,11 +1676,11 @@ function App() {
       <Toast msg={toast} />
 
       {/* hover tooltip */}
-      {atlasMode==='pathways'&&routeHover3D&&<div className="atlas-m2-route-tip" role="tooltip"
+      {atlasMode==='pathways'&&mode2Panel==='routes'&&selectedTracts.includes(routeHover3D?.id)&&<div className="atlas-m2-route-tip" role="tooltip"
         style={{left:Math.min(window.innerWidth-185,routeHover3D.x+14),top:Math.min(window.innerHeight-38,routeHover3D.y+12),borderColor:routeHover3D.color}}>
         {routeHover3D.ja}
       </div>}
-      {hoverNode && (atlasMode==='anatomy'?mode1Hover:!selNode) && (
+      {hoverNode && (atlasMode==='anatomy'?mode1Hover:!selNode && !(atlasMode==='pathways' && mode2Panel==='routes')) && (
         <div role="tooltip" style={{ position: 'absolute', top: atlasMode==='anatomy'&&hover.y!=null?Math.min(window.innerHeight-40,hover.y+14):16, left:atlasMode==='anatomy'&&hover.x!=null?Math.min(window.innerWidth-175,hover.x+14):'50%', transform:atlasMode==='anatomy'&&hover.x!=null?'none':'translateX(-50%)', zIndex: 48,
           display: 'flex', alignItems: 'center', gap: 8, padding: '7px 13px', borderRadius: 99,
           background: 'rgba(8,11,18,0.6)', color: 'var(--on-stage)', fontSize: 12.5, fontWeight: 600, backdropFilter: 'blur(8px)',

@@ -263,7 +263,22 @@ function make(T,group,spinal,lower,xsgn,pathways,sharedCST){
    const b=bundles.find(b=>b.id===id&&active(b));
    return {id,point:b.ordered[Math.floor(b.ordered.length*.41)].clone(),alternates:[.34,.48,.28,.55,.21,.62].map(t=>b.ordered[Math.floor(b.ordered.length*t)]),trace:b.ordered,ja:b.def.ja,en:b.route.label,color:b.def.color};
  });
- return {sync,hits,tick,bundles,lower,labels};
+ function anchorFor(id,target,branch=''){
+   if(!target)return null;
+   let best=null,d2=Infinity;
+   for(const b of bundles){
+     if(b.id!==id||!active(b)||branch&&!b.route.label.includes(branch))continue;
+     // Do not invent a point on the capped spinal model for a lower relay.
+     if(target[0]==='l'&&(!lower||Number.isFinite(lower.clipY)&&loc(target,b.side)?.y<lower.clipY))continue;
+     const ref=loc(target,b.side);if(!ref)continue;
+     for(const q of b.ordered){
+       const d=q.distanceToSquared(ref);
+       if(d<d2){best=q;d2=d;}
+     }
+   }
+   return d2<=.0035**2?best.clone():null;
+ }
+ return {sync,hits,tick,bundles,lower,labels,anchorFor};
 }
 function drawLower(ctx,w,h,part,project,hits){
  const X=project.x,Z=project.z, dots=[];
