@@ -1,5 +1,14 @@
 /* Brain Project - floating frosted control panel */
 
+function BrainResourceLinks(){
+  return <nav className="atlas-resource-links" aria-label="教材・サポート">
+    <a href="https://forms.gle/WKhFqw2RV7Zh8rKs5" target="_blank" rel="noopener noreferrer" title="質問・不具合を報告">REPORT</a>
+    <a href="manual.html" title="操作ガイド">TUTORIAL</a>
+    <a href="install.html" title="端末にアイコンを追加">INSTALL</a>
+    <a href="credits.html" target="_blank" rel="noopener noreferrer" title="出典・ライセンス">CREDITS</a>
+  </nav>;
+}
+
 function Slider({ value, min = 0, max = 1, step = 0.01, onChange, color, label, suffix }) {
   const ref = React.useRef(null);
   const pct = ((value - min) / (max - min)) * 100;
@@ -127,80 +136,134 @@ function LearnMode({ completedSet, onOpenLesson }) {
   );
 }
 
+// Pair only matching structure IDs by anatomy label and learning branch.
+function mode1PairedRows(items){
+  const labels=new Map(),rows=[];
+  for(const it of items){
+    if(it.side!=='left'&&it.side!=='right'){
+      rows.push({key:'single-'+it.id,wide:it});continue;
+    }
+    // The original atlas uses two spelling variants between the two sides.
+    const name=it.category==='arteries'
+      ? it.label.replace('Middle cerebral artery (M3-segment)','Middle cerebral artery (M3 segment)')
+        .replace('Insular branches of middle cerebral artery (M2-segment)','Insular branches of middle cerebral artery (M2)')
+      : it.label;
+    const group=JSON.stringify([it.category,it.branch,name]);
+    let pairs=labels.get(group);
+    if(!pairs){pairs=[];labels.set(group,pairs);}
+    let row=pairs.find(r=>!r[it.side]);
+    if(!row){row={key:group+'-'+pairs.length};pairs.push(row);rows.push(row);}
+    row[it.side]=it;
+  }
+  return rows;
+}
 function AtlasMode1Browser(props){
-  const [category,setCategory] = React.useState(null);
-  const [detailsOpen,setDetailsOpen] = React.useState(false);
-  const groups = props.groups || [];
-  const current = groups.find(g => g.cat === category) || groups.find(g => g.cat === 'cortex') || groups[0];
-  const allItems = current ? current.regions.flatMap(r => r.items) : [];
-  // The existing hemisphere control also applies to the browser: do not show
-  // duplicate left/right entries unless the student explicitly chose both.
-  const inSide = it => props.hemisphere === 'both' || it.side === 'median' || it.side === props.hemisphere;
-  const visibleItems = allItems.filter(inSide);
-  const core = visibleItems.filter(it => window.Mode1JP.priority(it.label) === 'core');
-  const detail = visibleItems.filter(it => window.Mode1JP.priority(it.label) !== 'core');
-  const byName = (a,b) => window.Mode1JP.label(a.label).localeCompare(window.Mode1JP.label(b.label),'ja');
-  core.sort(byName); detail.sort(byName);
-  // Search remains global, not restricted to whichever category was last opened.
-  const searching = !!props.search?.trim();
-  const results = searching ? groups.flatMap(g => g.regions.flatMap(r => r.items)
-    .filter(it => inSide(it) && props.matchedIds?.has(it.id)).map(it => ({...it, groupLabel:g.label})))
-    .sort((a,b) => (window.Mode1JP.priority(a.label)==='core'?0:1)-(window.Mode1JP.priority(b.label)==='core'?0:1) || byName(a,b)) : [];
-  const chooseCat = cat => {setCategory(cat);setDetailsOpen(false);};
-  const sideLabel = it => props.hemisphere==='both' && it.side!=='median'
-    ? (it.side==='left'?'左 ':it.side==='right'?'右 ':'') : '';
-  const renderCompact = (it, inSearch=false) => <div key={it.id} className="atlas-compact-item detail">
-    <button type="button" className={'atlas-item-name'+(props.selectedId===it.id?' is-active':'')}
-      title={it.label} onClick={()=>props.onSelect(it.id)}>
-      {sideLabel(it)}{window.Mode1JP.label(it.label)}
-      <small>{inSearch ? it.groupLabel + ' · ' + it.label : it.label}</small>
-    </button>
-    <button type="button" className="atlas-info-trigger" onClick={()=>props.onFocus(it.id)}
-      aria-label={window.Mode1JP.label(it.label)+'にフォーカス'} title="3Dでフォーカス">◎</button>
+  const JP=window.Mode1JP;
+  const [category,setCategory]=React.useState(null);
+  const [middle,setMiddle]=React.useState(null);
+  const groups=props.groups||[];
+  const labelled=React.useMemo(()=>{
+    const index=new Map();
+    const all=groups.map(g=>{
+      const buckets=new Map();
+      for(const item of g.regions.flatMap(r=>r.items)){
+        const path=JP.learningPath(item),branch=path.length===3?path[1]:null;
+        const it={...item,path,leaf:path[path.length-1],branch};
+        if(!buckets.has(branch))buckets.set(branch,[]);
+        buckets.get(branch).push(it);index.set(it.id,it);
+      }
+      const byName=(a,b)=>a.leaf.localeCompare(b.leaf,'ja')||a.side.localeCompare(b.side);
+      const order=JP.learningOrders[g.cat]||[];
+      const rank=key=>{const i=order.indexOf(key);return i<0?order.length:i;};
+      const branches=[...buckets].sort(([a],[b])=>rank(a)-rank(b))
+        .map(([name,items])=>({name,items:items.sort(byName)}));
+      return {...g,branches};
+    });
+    return {all,index};
+  },[groups]);
+  const selected=labelled.index.get(props.selectedId);
+  React.useEffect(()=>{
+    setCategory(selected?.category??null);setMiddle(selected?.branch??null);
+  },[props.activePreset]);
+  React.useEffect(()=>{
+    if(selected){setCategory(selected.category);setMiddle(selected.branch);}
+  },[props.selectedId]);
+  const current=labelled.all.find(g=>g.cat===category)||labelled.all.find(g=>g.cat==='cortex')||labelled.all[0];
+  const inSide=it=>window.Mode1Section.sideState(props.mode1Hemis,it.category,it.side)!=='off';
+  const branches=(current?.branches||[]).map(g=>({...g,items:g.items.filter(inSide)})).filter(g=>g.items.length);
+  const showDirect=branches.reduce((count,b)=>count+b.items.length,0)<=8;
+  const openBranch=branches.find(b=>b.name===middle);
+  const searching=!!props.search?.trim();
+  const results=searching?labelled.all.flatMap(g=>g.branches.flatMap(b=>b.items.filter(it=>inSide(it)&&props.matchedIds?.has(it.id)))):[];
+  const pathSelection=!searching&&selected?.category===current?.cat&&
+    (showDirect||selected?.branch===middle)&&selected&&inSide(selected)?selected:null;
+  const path=searching?['検索結果']:current?[current.label, ...(openBranch?.name?[openBranch.name]:[]), ...(pathSelection?[pathSelection.leaf]:[])]:[];
+  const chooseCategory=cat=>{if(searching)props.setSearch('');setCategory(cat);setMiddle(null);};
+  const pulseBranch=branch=>props.onPulseBranch?.(current.cat,branch.items.map(it=>it.id));
+  const renderItem=(it,column)=>{
+    if(!it)return null;
+    const side=it.side==='left'?'左':it.side==='right'?'右':'';
+    const state=props.nodeDisplay?.[it.id],caption=state==='off'?'非表示':state==='fade'?'半透明':'';
+    const label=[side,it.leaf,caption?'（'+caption+'）':''].filter(Boolean).join(' ');
+    return <button type="button" className={'atlas-item-name atlas-learning-item '+column+(props.selectedId===it.id?' is-active':'')}
+      aria-pressed={props.selectedId===it.id} aria-label={label} title={label+' / '+it.label}
+      onClick={()=>props.onSelect(it.id)}>
+      {side&&<span className="atlas-learning-side" aria-hidden="true">{side}</span>}
+      <span className="atlas-learning-item-label">{it.leaf}{caption&&<span className="atlas-learning-item-state">（{caption}）</span>}</span>
+    </button>;
+  };
+  const renderRows=(items,inSearch=false)=><div className="atlas-learning-rows">
+    {mode1PairedRows(items).map(row=>{
+      const first=row.wide||row.left||row.right;
+      return <div className="atlas-learning-row" key={row.key}>
+        {renderItem(row.wide,'atlas-learning-wide')}
+        {renderItem(row.left,'atlas-learning-left')}
+        {renderItem(row.right,'atlas-learning-right')}
+        {inSearch&&<div className="atlas-learning-search-path">{first.path.slice(0,-1).join(' › ')}</div>}
+      </div>;
+    })}
   </div>;
-  return <div className="atlas-mode1-browser">
+  return <div className="atlas-mode1-browser atlas-learning-tree">
     <div className="atlas-section-title">構造を選ぶ</div>
-    <div className="atlas-categories" aria-label="構造カテゴリ">
-      {groups.map(g=><button key={g.cat} type="button"
-        className={'atlas-choice'+(!searching && current?.cat===g.cat?' is-active':'')}
-        aria-pressed={!searching && current?.cat===g.cat} title={g.label}
-        onClick={()=>{if(searching)props.setSearch('');chooseCat(g.cat);}}>{g.label}</button>)}
+    <div className="atlas-learning-caption">大カテゴリ</div>
+    <div className="atlas-categories" role="group" aria-label="大カテゴリ">
+      {labelled.all.map(g=><button key={g.cat} type="button"
+        className={'atlas-choice'+(!searching&&current?.cat===g.cat?' is-active':'')}
+        aria-pressed={!searching&&current?.cat===g.cat} title={g.label}
+        onClick={()=>chooseCategory(g.cat)}>{g.label}</button>)}
     </div>
+    {!!path.length&&<div className="atlas-learning-location">
+      <nav className="atlas-learning-path" aria-label="現在の階層"><span>{path.join(' › ')}</span></nav>
+      {!searching&&current&&<button type="button" className="atlas-layer-mini" onClick={()=>props.onToggleLayer(current.cat)}
+        aria-pressed={!!props.layerOn?.[current.cat]}>{props.layerOn?.[current.cat]?'表示 ON':'表示 OFF'}</button>}
+    </div>}
     {searching ? <>
-      <div className="atlas-browser-subhead"><strong>検索結果</strong><span>{results.length} 件</span></div>
-      <div className="atlas-compact-list">{results.map(it=>renderCompact(it,true))}
-        {!results.length&&<div className="atlas-empty">一致する構造がありません</div>}
-      </div>
-    </> : current && <>
-      <div className="atlas-browser-subhead">
-        <strong>{current.label}</strong>
-        <button type="button" className="atlas-layer-mini" onClick={()=>props.onToggleLayer(current.cat)}
-          aria-pressed={!!props.layerOn?.[current.cat]}>{props.layerOn?.[current.cat]?'表示 ON':'表示 OFF'}</button>
-      </div>
-      {core.length>0 && <div className="atlas-feature-grid" aria-label={current.label+'の主要構造'}>
-        {core.map(it=><button key={it.id} type="button"
-          className={'atlas-feature-button'+(props.selectedId===it.id?' is-active':'')}
-          title={it.label} aria-pressed={props.selectedId===it.id}
-          onClick={()=>{if(!props.layerOn?.[current.cat]) props.onToggleLayer(current.cat); props.onSelect(it.id);}}>
-          <span className="atlas-feature-name">{sideLabel(it)}{window.Mode1JP.label(it.label)}</span>
-        </button>)}
-      </div>}
-      {detail.length>0 && <>
-        <button type="button" className="atlas-detail-toggle" aria-expanded={detailsOpen}
-          onClick={()=>setDetailsOpen(v=>!v)}>
-          <span>その他の構造 <span className="atlas-detail-count">{detail.length}</span></span>
-          <span aria-hidden="true">{detailsOpen?'−':'＋'}</span>
-        </button>
-        {detailsOpen && <div className="atlas-compact-list">{detail.map(it=>renderCompact(it))}</div>}
+      <div className="atlas-browser-subhead"><span>{results.length} 件</span></div>
+      {results.length?renderRows(results,true):<div className="atlas-empty">一致する構造がありません</div>}
+    </> : <>
+      {!branches.length&&<div className="atlas-empty">この左右設定に該当する構造はありません</div>}
+      {branches.length>0&&<div className="atlas-learning-caption">{showDirect?'個別構造':'中カテゴリ'}</div>}
+      {showDirect ? branches.map(b=><section className="atlas-learning-branch" key={b.name||current.cat} aria-label={b.name||current.label}>
+        {b.name&&<h4><button type="button" className="atlas-branch-title" title="この範囲を強調" onClick={()=>pulseBranch(b)}>{b.name}</button></h4>}
+        {renderRows(b.items)}
+      </section>) : <>
+        <div className="atlas-learning-branches" role="group" aria-label="中カテゴリ">{branches.map(b=><button key={b.name||current.cat} type="button"
+          className={'atlas-choice'+(openBranch===b?' is-active':'')} aria-expanded={openBranch===b}
+          aria-controls={openBranch===b?'atlas-learning-leaves':undefined}
+          onClick={()=>{setMiddle(openBranch===b?null:b.name);if(openBranch!==b)pulseBranch(b);}}>
+          {b.name||current.label}<small aria-label={b.items.length+'件'}>{b.items.length}</small>
+        </button>)}</div>
+        {openBranch?<section className="atlas-learning-branch" id="atlas-learning-leaves" aria-label={openBranch.name}>
+          <div className="atlas-learning-caption">個別構造</div>
+          {renderRows(openBranch.items)}
+        </section>:<div className="atlas-empty">中カテゴリを選ぶと、個別構造が表示されます</div>}
       </>}
-      {!core.length&&!detail.length&&<div className="atlas-empty">この左右設定に該当する構造はありません</div>}
     </>}
   </div>;
 }
 
 function ControlPanel(props) {
-  const { pos, setPos, collapsed, setCollapsed, mode, setMode } = props;
-  const dragRef = React.useRef(null);
+  const { collapsed, setCollapsed, mode, setMode } = props;
   const [layersOpen, setLayersOpen] = React.useState(false);
   const [viewsOpen, setViewsOpen] = React.useState(false);
   const layersShown = layersOpen || !!props.q;   // a search always reveals the matched tree
@@ -209,32 +272,15 @@ function ControlPanel(props) {
   const hasSearch = !!props.search;
   React.useEffect(() => { if(hasSearch)setViewsOpen(false); }, [hasSearch]);
 
-  const startDrag = (e) => {
-    if (e.target.closest('button') || e.target.closest('input')) return;
-    const sx = e.clientX, sy = e.clientY, ox = pos.x, oy = pos.y;
-    const mv = (ev) => {
-      const nx = Math.max(8, Math.min(window.innerWidth - 120, ox + ev.clientX - sx));
-      const ny = Math.max(8, Math.min(window.innerHeight - 80, oy + ev.clientY - sy));
-      setPos({ x: nx, y: ny });
-    };
-    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
-  };
-
   const mobile = props.mobile;
   // on mobile the controls live in the bottom sheet; when a structure is selected the
   // selection card takes that same spot, so we hide the controls behind it
   if (mobile && props.selectedId != null) return null;
-  const containerStyle = mobile
-    ? { position: 'absolute', left: 8, right: 8, bottom: 8, maxHeight: '44vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', zIndex: 20 }
-    : { position: 'absolute', left: pos.x, top: pos.y, width: 326,
-        height: collapsed ? undefined : 'calc(100vh - 24px)', maxHeight: 'calc(100vh - 24px)',
-        display: 'flex', flexDirection: 'column', overflow: 'hidden', zIndex: 20 };
+  const panelTitle=collapsed?'操作パネルを開く':'操作パネルを折り畳む';
   return (
-    <div className="glass glass-top-hi pop" style={containerStyle}>
-      {/* header (hidden on mobile - bottom sheet shows only the cinematic views) */}
-      {!mobile && (
-      <div onPointerDown={startDrag} className="noselect" style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '8px 9px 8px 10px', cursor: 'grab' }}>
+    <aside ref={props.panelRef} className="glass glass-top-hi atlas-fixed-panel" data-mobile={mobile?'true':undefined} data-collapsed={collapsed?'true':undefined} aria-label="操作パネル">
+      <div className="noselect atlas-fixed-panel-header">
+        {collapsed ? <button type="button" className="atlas-panel-open" aria-label={panelTitle} aria-expanded={false} title={panelTitle} onClick={()=>setCollapsed(false)}><Icon name={mobile?'chevUp':'chevRight'} size={18}/></button> : <>
         <img src="atlascend-brain-icon.png" alt="ATLASCEND Brain" draggable={false}
           style={{ width: 39, height: 39, flex: '0 0 39px', borderRadius: 10, objectFit: 'cover', display: 'block' }} />
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -246,10 +292,9 @@ function ControlPanel(props) {
           <div title="On the Shoulders of Giants. Beyond the Atlas."
             style={{ fontSize: 8, fontWeight: 500, letterSpacing: '-0.025em', color: 'var(--ink-faint)', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>On the Shoulders of Giants. Beyond the Atlas.</div>
         </div>
-        <Icon name="grip" size={13} style={{ color: 'var(--ink-ghost)', flex: '0 0 auto' }} />
-        <IconBtn name={collapsed ? 'chevDown' : 'chevUp'} title={collapsed ? 'Expand' : 'Collapse'} onClick={() => setCollapsed(!collapsed)} />
+        <button className="atlas-panel-open" type="button" aria-label={panelTitle} aria-expanded={true} title={panelTitle} onClick={()=>setCollapsed(true)}><Icon name={mobile?'chevDown':'chevLeft'} size={18}/></button>
+        </>}
       </div>
-      )}
 
       {!collapsed && (
         <React.Fragment>
@@ -270,7 +315,7 @@ function ControlPanel(props) {
           </div>
           <div className="scroll atlas-panel-scroll" style={{ minHeight:0, flex:1, overflowY:'auto', overscrollBehavior:'contain' }}>
           {props.atlasMode === 'imaging' ? <section className="mode3-panel-controls" style={{padding:'8px 12px',fontSize:11,lineHeight:1.3,color:'var(--ink-soft)',boxSizing:'border-box'}} aria-label="Mode 3 操作">
-            <div className="atlas-section-title">CT / MRI</div>
+            <div className="atlas-section-title atlas-mode-reset-heading"><span>CT / MRI</span><button type="button" className="atlas-choice atlas-panel-reset" onClick={props.onMode3Reset} title="Mode 3だけ初期表示に戻す">初期表示</button></div>
             <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:5,marginBottom:7}}>
               {[['ct','CT'],['t1','MRI T1'],['t2','MRI T2']].map(([id,label])=><button key={id} type="button" onClick={()=>{props.onMode3Mod(id);if((id==='ct')!==(props.mode3Mod==='ct')){const b=props.mode3Meta?.[id]?.bounds;if(b)props.onMode3Position(props.mode3LesionEnabled?b.map(([lo,hi],i)=>(lo+hi)/2+(hi-lo)*({mca:[-.235,.055,.055],capsule:[-.095,-.02,.005],thalamus:[-.065,-.065,-.03],lacune:[-.095,-.015,.03]}[props.mode3LesionRegion]||[-.235,.055,.055])[i]):(id==='ct'?b.map(([lo,hi])=>(lo+hi)/2):[0,-16,30]));}}} aria-pressed={props.mode3Mod===id}
                 style={{padding:'6px 3px',borderRadius:8,fontSize:12,fontWeight:props.mode3Mod===id?800:500,cursor:'pointer',border:'1px solid '+(props.mode3Mod===id?'var(--accent)':'var(--hair)'),background:props.mode3Mod===id?'var(--accent-soft)':'rgba(255,255,255,.34)',color:'var(--ink)'}}>{label}</button>)}
@@ -316,26 +361,35 @@ function ControlPanel(props) {
             </div>
           </section> : props.atlasMode === 'pathways' ? <Mode2Panel {...props}/> : <React.Fragment>
             <section className="atlas-compact-body" aria-label="Mode 1 操作">
-              <div className="atlas-search"><Icon name="search" size={14}/><input value={props.search} onChange={e=>props.setSearch(e.target.value)} placeholder="構造名を検索（日／英）"/>{props.search&&<button onClick={()=>props.setSearch('')}>×</button>}</div>
-              <div className="atlas-compact-row"><span>左右</span><div className="atlas-segments"><button className={'atlas-choice'+(props.hemisphere==='left'?' is-active':'')} onClick={()=>props.setHemisphere('left')}>左</button><button className={'atlas-choice'+(props.hemisphere==='both'?' is-active':'')} onClick={()=>props.setHemisphere('both')}>両側</button><button className={'atlas-choice'+(props.hemisphere==='right'?' is-active':'')} onClick={()=>props.setHemisphere('right')}>右</button></div></div>
+              <div className="atlas-mode1-search-row">
+                <div className="atlas-search"><Icon name="search" size={14}/><input aria-label="構造名を検索" value={props.search} onChange={e=>props.setSearch(e.target.value)} placeholder={props.activePreset&&props.activePreset!=='whole'?'プリセット内を検索（日／英）':'構造名を検索（日／英）'}/>{props.search&&<button type="button" aria-label="検索語を消去" onClick={()=>props.setSearch('')}>×</button>}</div>
+                <button type="button" className="atlas-choice atlas-mode1-reset" onClick={props.onReset}>初期表示</button>
+              </div>
+              <div className="atlas-compact-row"><span>左右半球</span><div className="atlas-segments" role="group" aria-label="左右半球">
+                {[['left','左'],['right','右']].map(([k,l])=>{const st=props.mode1Hemis[k];const name=({on:'ON',fade:'Fade',off:'OFF'})[st];return <button key={k} type="button" className={'atlas-choice'+(st!=='off'?' is-active':'')} aria-label={l+'半球：'+name} title="ON → Fade → OFF" onClick={()=>props.onCycleMode1Hemi(k)}>{l} {name}</button>})}
+              </div></div>
               <div className="atlas-compact-row"><span>基本解剖</span><div className="atlas-segments">{[['brainstem','脳幹'],['cerebellum','小脳'],['spinal','脊髄']].map(([k,l])=>{const st=props.contextVisibility?.[k]||'on';return <button key={k} type="button" className={'atlas-choice'+(st!=='off'?' is-active':'')} onClick={()=>props.onContextVisibility(k,st==='on'?'fade':st==='fade'?'off':'on')}>{l} {st==='on'?'ON':st==='fade'?'Fade':'OFF'}</button>})}</div></div>
-              <div className="atlas-compact-row"><span>脳表透過</span><input className="atlas-compact-range" type="range" min="0" max="1" step="0.01" value={props.cortexOpacity} onChange={e=>props.setCortexOpacity(Number(e.target.value))}/><b>{Math.round(props.cortexOpacity*100)}%</b></div>
+              <div className="atlas-compact-row atlas-fade-opacity"><span>Fadeの不透明度</span><input aria-label="Fadeの不透明度" title="Fade設定のすべての不透明度。0%で非表示、100%で不透明" className="atlas-compact-range" type="range" min="0" max="1" step="0.01" value={props.fadeOpacity} onChange={e=>props.setFadeOpacity(Number(e.target.value))}/><b>{Math.round(props.fadeOpacity*100)}%</b></div>
               <div className="atlas-section-title atlas-section-secondary">表示プリセット</div>
-              <div className="atlas-preset-grid">{(props.presets||[]).map(v=><button type="button" key={v.id} className={'atlas-choice'+(props.activePreset===v.id?' is-active':'')} onClick={()=>props.onPreset(v.id)}>{v.label}</button>)}</div>
+              <div className="atlas-preset-grid">{(props.presets||[]).map(v=><button type="button" key={v.id} className={'atlas-choice'+(props.activePreset===v.id?' is-active':'')} aria-pressed={props.activePreset===v.id} onClick={()=>props.onPreset(v.id)}>{v.label}</button>)}</div>
+              <div className="atlas-compact-row m1-spin-row"><span>回転</span><div className="atlas-segments" role="group" aria-label="自動回転">
+                {[['idle','待機中のみ'],['stop','停止'],['spin','常時回転']].map(([key,label])=><button type="button" key={key} className={'atlas-choice'+(props.mode1Spin===key?' is-active':'')} aria-pressed={props.mode1Spin===key} title={key==='idle'?'3D全体表示で10秒間操作しないと回転します':undefined} onClick={()=>props.onMode1Spin(key)}>{label}</button>)}
+              </div></div>
               <AtlasMode1Browser {...props}/>
-              <div className="atlas-footer-actions"><button type="button" className="atlas-choice" onClick={props.onReset}>初期表示</button><button type="button" className="atlas-choice" onClick={props.isolated?props.onClearIsolate:props.onIsolateMatches} disabled={!props.isolated&&!props.canIsolate}>{props.isolated?'単独表示解除':'単独表示'}</button></div>
+              <div className="atlas-mode1-secondary-tools">
+                <button type="button" className="atlas-choice" onClick={props.isolated?props.onClearIsolate:props.onIsolateMatches} disabled={!props.isolated&&!props.canIsolate}>{props.isolated?'単独表示解除':'単独表示'}</button>
+                <details className="m1-share-actions"><summary>共有・保存</summary><div>
+                  <button type="button" className="atlas-choice" onClick={props.onMode1Copy}>表示リンクをコピー</button>
+                  <button type="button" className="atlas-choice" onClick={props.onMode1Poster} disabled={props.mode1PosterBusy}>画像を保存</button>
+                </div></details>
+              </div>
             </section>
           </React.Fragment>}
           </div>
-          {/* Public attribution: local page, no external code loaded. */}
-          <div style={{ padding: mobile ? '4px 10px 7px' : '5px 12px 9px', textAlign: 'right', borderTop: '1px solid var(--hair)' }}>
-            <a href="credits.html" target="_blank" rel="noopener noreferrer"
-              style={{fontSize:10, fontWeight:600, color:'var(--ink-soft)', textDecoration:'underline', textUnderlineOffset:2}}
-              title="教材について・出典・ライセンスを開く">About / Credits &amp; Licenses</a>
-          </div>
+          <footer className="atlas-resource-footer"><BrainResourceLinks/></footer>
         </React.Fragment>
       )}
-    </div>
+    </aside>
   );
 }
 

@@ -24,5 +24,41 @@
 <h2>6. 追加の出典・ライセンス資料</h2>
 <ul><li><a href="MODE1_LICENSE_AND_CREDITS.md">Mode 1 出典・ライセンス管理記録</a></li><li><a href="MODEL_ATTRIBUTION.md">頸髄モデルの改変・出典記録</a></li><li><a href="LICENSE">原版 LICENSE（コード・脳モデル）</a></li></ul>
 <p>外部JavaScriptライブラリやその他の依存物については、各配布元の個別ライセンスに従います。公開前のライセンス監査は継続中です。</p>
+<h2 id="mode2">7. Mode 2：断面・伝導路の資料</h2>
+<p id="drtt-study">歯状核赤核視床路・内側毛帯の別参照ビュー：Rudravaram G, Landman B, Schilling K. <a href="https://doi.org/10.5281/zenodo.19343085">BrainstemSeg v4.2</a>。テスト入出力は<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。各成分の流線の一部を選別し、同一例の拡散MRIに含まれるb=0画像を平均・切り出して、同じ流線の断面交点を可視化しました。ATLASCENDのGLBとは未照合で、核の実測境界や軸索・シナプスを示しません。内側毛帯では交叉後の延髄上部〜中脳のみで、交叉そのものや視床への終止は含めません。</p>
+<p id="vst-study">前庭脊髄路の参照画像：Jang SH, Kwon JW, Yeo SS. <a href="https://doi.org/10.3389/fnhum.2018.00229">Three Dimensional Identification of Medial and Lateral Vestibulospinal Tract in the Human Brain</a>. Front Hum Neurosci. 2018;12:229, Fig. 1. © 2018 Jang, Kwon and Yeo。<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。原図を改変せず掲載しました。</p>
+<p id="human-brainstem">脳幹と脳神経の位置関係の照合に使用：You Y, Park JS. <a href="https://doi.org/10.3346/jkms.2023.38.e76">A Novel Human Brainstem Map Based on True-Color Sectioned Images</a>. J Korean Med Sci. 2023;38:e76. 標本写真は教材には掲載していません。神経の出入り口の照合には<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8422411/">ヒトの微小解剖</a>も参照しました。</p>
+
+<ul>
+<li><a href="./mode2-reference-credits.html">参照断面と代表点の出典</a></li>
+<li>水平断面の前・中・後大脳動脈支配：Schirmer MD et al., 2019. <a href="https://doi.org/10.5281/zenodo.3379848">Vascular Territory template and atlases in MNI space</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)、<a href="https://doi.org/10.3389/fneur.2019.00208">原著</a>。T1画像をICBM152 2009c対称型へ位置合わせし、最近傍でラベルを移して既存断面の皮質・白質に重ね、深部核と内包は3色塗りから除外しています。</li>
+<li>3Dと水平断面の教育模式線は、以下の教科書・大学教材と研究資料の走行記述を基に新規に作図しました。原図や座標を転用していません。脊髄視床路のA/B/Cは同じモデル上で比較する解釈例です。</li>
+<li>深部核・内包の支配：<a href="https://pubmed.ncbi.nlm.nih.gov/36719962/">基底核の血管解剖</a>、<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12063242/">レンズ核線条体動脈の分布</a>、<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2874483/">視床の血管支配</a>。</li>
+<li><a href="https://spinalcordtoolbox.com/7.3/overview/concepts/pam50.html#white-and-gray-matter-atlas-pam50-atlas">PAM50：脊髄の確率マップと白質・灰白質ラベル</a></li>
+<li><a href="https://fipat.library.dal.ca/wp-content/uploads/2021/08/FIPAT-TA2-Part-5.pdf#page=16">FIPAT：大脳脚・大脳脚底・小脳脚の国際解剖学用語</a></li>
+</ul>
+<details><summary>別アトラス：脊髄視床路の延髄・橋・中脳参照データ</summary>
+<p><a href="https://openneuroatlas.net/brainstem/">Open Neuroanatomy Atlas – Brainstem</a>（脳幹輪郭：Z-Anatomy／BodyParts3D、線：<a href="https://doi.org/10.5281/zenodo.3627772">YehらのHCP-YA tractography atlas</a>）。派生表示データは<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>。線の間引き、表示範囲の全断面で脳幹内に収まる線の選択、交点の再計算を行いました。HCPデータ提供：WU–Minn Human Connectome Project（David Van Essen、Kamil Ugurbil、1U54MH091657）。</p>
+</details>
+<details><summary>伝導路別：解剖・機能・模式図の文献</summary><div id="mode2-references"></div></details>
 <footer>ATLASCEND Brain — BETA · This page documents current attribution and limitations; it is not a certification of complete rights clearance.</footer>
-</main></body></html>
+</main>
+<section style="max-width:900px;margin:20px auto;padding:0 16px"><h2>重点断面の出典</h2>
+<ul><li><a href="https://nba.uth.tmc.edu/neuroanatomy/introduction.html">UTHealth Neuroanatomy Online：内包前脚・深部灰白質の位置関係</a></li>
+<li><a href="https://brain.oit.duke.edu/lab04/lab05.html">Duke Neurosciences：尾側延髄・錐体交叉と感覚交叉</a></li>
+<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8332496/">ヒト脊髄の高解像度MRIと組織の比較（C6 / T6 / L3 / 仙髄領域）</a></li>
+<li><a href="https://doi.org/10.1016/j.wneu.2022.07.017">ヒト腰仙髄 L1–S5 の定位解剖アトラス</a></li></ul></section>
+<script src="mode2-tract-notes.js?v=45"></script>
+<script src="mode2_reference_assets/cst-crossing-study.js"></script>
+<script src="mode2_reference_assets/other-tracts-topology.js"></script>
+<script src="mode2-teaching-routes.js?v=45"></script>
+<script src="credits-mode2.js?v=45"></script>
+<section id="brainstem-compare">
+<h2>脳幹水平断面の比較</h2>
+<p>Data of the Human Brainstem courtesy of the Duke Center In Vivo Microscopy. <a href="https://doi.org/10.1016/j.neuroimage.2021.118135">Adil et al. (2021)</a>. 代表断面は <a href="https://github.com/thesalmonification/medullamentor/tree/24368da146225671fa1441c698d681fca4553b02">MedullaMentor / Jain et al.</a> の区分を使用。名称の日本語化、表示色・描画方式の変更、参照断面の外形抽出。提供素材と派生データはいずれも <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>（非商用・継承）。</p>
+</section>
+<section id="linc-ml">
+<h2>内側毛帯：延髄から視床付近</h2>
+<p><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC13060272/">Maffei et al., A human subcortical connectome at 400 μm resolution</a>、<a href="https://dandiarchive.org/dandiset/001278/draft">DANDI:001278</a> sub-Ha1 RightHemi（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）。MNI 2009b書き出しの一部を間引いて再描画。背景は<a href="https://www.templateflow.org/templates/MNI152NLin2009bAsym/">TemplateFlow MNI152NLin2009bAsym</a>、Fonov et al. 2009/2011、Ciric et al. 2022。MRIの表示範囲と階調を変更。<a href="./COPYING_ICBM.txt">MNIライセンス</a>。Copyright (C) 1993-2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University.</p>
+</section>
+</body></html>

@@ -1,0 +1,32 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mode 2 参照断面の出典 | ATLASCEND</title>
+<style>body{margin:40px auto;padding:0 19px;max-width:720px;font:16px/1.7 system-ui,sans-serif;color:#e5f0f9;background:#111c2a}a{color:#9ce0ef}h1{font-size:26px}h2{font-size:19px}</style>
+<h1>Mode 2：脳の参照断面</h1>
+<p>成人の標準化MRIテンプレートに基づく教育図です。個人のMRI画像とは異なります。</p>
+<h2>出典とライセンス</h2>
+<ul>
+<li><a href="https://www.bic.mni.mcgill.ca/ServicesAtlases/ICBM152NLin2009">MNI ICBM152 2009c symmetric</a>：灰白質・白質・脳脊髄液の組織確率マップと脳マスク。Fonov et al. (2011)。Copyright © 1993–2009 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University。<a href="./COPYING_ICBM.txt">ライセンス原文</a>。</li>
+<li><a href="https://doi.org/10.12751/g-node.be5e62">CerebrA</a>：脳室、深部灰白質、小脳、脳幹などのラベル。Manera et al. (2020), <a href="https://doi.org/10.1038/s41597-020-0557-9">Scientific Data</a>。データは <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>。配布元：<a href="https://www.templateflow.org/templates/MNI152NLin2009cSym/">TemplateFlow</a>。</li>
+</ul>
+<h2>色と名称</h2>
+<p>組織確率が最も高い区分を採用し、同じ標準座標上にあるCerebrAの主要ラベルを優先表示。どの組織も確率0.20未満のマスク内領域は判別保留としました。断面上で組織に囲まれて見える脳マスク外の空隙は「内容未分類」として背景と区別しています。そこを脳実質や髄液と仮定して塗っていません。画面上の名称と色は同じ分類データを使用しています。脳脊髄液の一般区分は、すべての髄液腔や脳室を個別同定するものではありません。表示時に色境界のみ補間しています。</p>
+<h2>3Dとの関係</h2>
+<p>3D脳モデルとは異なる参照アトラスです。サイト内の3Dリングは、延髄と左右の小脳下端、第四脳室・視床など、参照アトラスと3Dモデルの解剖学的目印に合わせて高さを補正しています。小脳が現れない延髄尾側には同じMRIアトラスの断面を追加しています。別の解剖モデル間で、すべての組織が同じ高さに来るわけではありません。厳密な座標登録ではありません。既存3D経路は照合中のため、この参照断面に投影していません。頸髄のPAM50由来の代表断面は別データです。</p>
+<h2>白質領域名と左皮質脊髄路の代表位置</h2>
+<p>内包と放線冠の区分は<a href="https://fsl.fmrib.ox.ac.uk/fsl/docs/other/datasets.html">FSL JHU ICBM-DTI-81</a>の白質領域名を使用。MNI6AsymのT1をICBM 2009c Symに局所画像登録（アフィン＋Bスプライン）し、脳マスク内で白質が優位な画素に限って名称を追加しています。断面の色や元の組織データは変えていません。独立した左右8つの深部構造で確認したラベル重心の差は0.95〜2.37 mm。これは個別線維の登録精度を保証するものではありません。</p>
+<p><a href="https://pubmed.ncbi.nlm.nih.gov/3253257/">ヒト内包の解剖</a>と<a href="https://pubmed.ncbi.nlm.nih.gov/24870984/">ヒト放線冠のトラクトグラフィー研究</a>を参照。左CSTは照合済みの内包後脚（MNI z＝1〜11 mm）から、登録済みのJHU CST分布と内包後脚・上放線冠の白質が重なる範囲へ延長（z＝12〜43 mm）。表示点は教育用の代表位置で、測定した個人の線維や線維束の幅、既存3D経路の投影ではありません。右側も独立した右側の集団アトラスに基づき、内包・放線冠の代表点を照合しました。他の伝導路は、このMRI参照断面に実測境界として描いていません。</p>
+<h2>中脳の大脳脚底</h2>
+<p><a href="https://fsl.fmrib.ox.ac.uk/fsl/docs/other/datasets.html#jhu-dti-based-white-matter-atlases">JHU ICBM-DTI-81 白質ラベル</a>の左右大脳脚を、同じMRI断面の座標に変換。中脳と橋の移行部から中脳上部まで、脳内かつ白質優位で確認できる範囲を表示しています。元の「腹側間脳」は複数の組織を含む区分です（<a href="https://cma.mgh.harvard.edu/wp-content/uploads/2023/04/HOA-Subcortical-Brain-Structure-Segmentation-Manual.pdf#page=54">区分の定義</a>）。</p>
+<h2>黒質・赤核・視床下核・視床下部・乳頭体</h2>
+<p>Pauli, Nili &amp; Tyszka (2018), <a href="https://doi.org/10.1038/sdata.2018.63">CIT168</a> <a href="https://osf.io/jkzwp/">v1.1.0</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）。確率マップを ICBM 2009c Asym からこの学習用断面の ICBM 2009c Sym へ T1 画像で位置合わせ。確率25%以上の優勢領域を用い、黒質緻密部と網様部は統合しています。元の断面画像は変更せず、個別の名称と色は同じマスクで表示します。</p>
+<h2>皮質脊髄路の脳幹断面と交叉</h2>
+<p>大脳脚の近傍から橋・延髄の腹側まで、<a href="https://fsl.fmrib.ox.ac.uk/fsl/docs/other/datasets.html">集団のJHU皮質脊髄路アトラス</a>を参照し、左右別の分布を使い、2通りの位置合わせに共通する代表点を白質と断面ラベルで確認しました。集団アトラスの位置合わせは脳幹専用ではなく、脳幹の各部位の正確な境界や、個々の線維を示しません。位置を確認できなかった尾側延髄の錐体交叉はMRIに重ねず、<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3615045/">ヒトの高解像度拡散画像</a>と<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9838717/">ヒト脳幹の組織・MRIアトラス</a>に基づく別の模式図で示します。</p>
+<h2>M1手領域の代表起始と模式接続</h2>
+<p><a href="https://pubmed.ncbi.nlm.nih.gov/9055804/">ヒトの手運動野の形態研究（Yousryら）</a>と<a href="https://academic.oup.com/cercor/article/18/12/2932/367459">指運動のヒトfMRI（Hayashiら）</a>を起点の根拠にし、参照断面の左中心前回灰白質（MNI −41, −22, +58 mm）へ位置づけました。そこから上放線冠への接続は白質内で作った教育用の模式経路です。<a href="https://pubmed.ncbi.nlm.nih.gov/27082576/">手運動fMRIとDTTで放線冠を照合した研究</a>は走行の参考であり、この図の個々の線維を測定したものではありません。3Dの橙色の上方部分も、既存モデル内で中心前回と白質を確認した別の模式経路です。</p>
+<p>C7の断面は通過の観察用です。<a href="https://pubmed.ncbi.nlm.nih.gov/10735734/">手内在筋を主に支配する髄節はC8〜T1</a>であり、この表示で個別のα運動ニューロンへの終止を同定することはできません。</p>
+</html><h2>脊髄への入力・出力</h2>
+<p>前角のα運動ニューロンと前根、後根から後角への痛覚・温度覚入力の模式表示は、<a href="https://www.ncbi.nlm.nih.gov/books/NBK11008/">Neuroscience, 2nd ed.（脊髄の内部構造）</a>に基づきます。各髄節の前角・後角の位置は実際の表示区画に合わせ、脊髄外の根は模式的に延長しています。C1の後根は一定して存在しないため、C1とその直下の補間断面では示しません（<a href="https://pubmed.ncbi.nlm.nih.gov/23929774/">ヒト組織研究</a>）。</p><h2>頸髄各断面での伝導路の代表位置</h2>
+<p>頸髄の各断面で、白質の索や区画、後角と前白交連の位置を既存のPAM50由来の区画に照合しています。参考：<a href="https://pubmed.ncbi.nlm.nih.gov/26099457/">Lévyらの頸髄白質アトラス</a>、<a href="https://pubmed.ncbi.nlm.nih.gov/2328407/">ヒト皮質脊髄路の病理解剖</a>、<a href="https://pubmed.ncbi.nlm.nih.gov/11287378/">ヒト脊髄視床路の交叉</a>。3D線を個人の線維束として直接登録したものではありません。</p><h2>内包膝付近の皮質核路・運動視床への小脳出力</h2>
+<p>皮質核路の位置には前脚・後脚の接する範囲を使用し、内包膝そのものや個別線維束を画像から同定したわけではありません（<a href="https://pubmed.ncbi.nlm.nih.gov/24034408/">ヒトの皮質核路と内包</a>）。歯状核赤核視床路は赤核周囲から運動視床へ到達する代表例とし、視床内の位置と内包の白質を区別しています（<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7048532/">ヒトの高解像度標本画像</a>）。</p><h2>視放線・前頭葉／中心後回の照合</h2>
+<p>左視放線の模式点を、側脳室側頭角・側脳室後方・鳥距溝周囲の位置関係に合わせています（<a href="https://pubmed.ncbi.nlm.nih.gov/3407471/">Ebeling &amp; Reulen：ヒトの線維解剖</a>、<a href="https://pubmed.ncbi.nlm.nih.gov/15540910/">Rubinoら：側頭角と視放線</a>）。外側膝状体の起始点は<a href="https://surfer.nmr.mgh.harvard.edu/fswiki/SubfieldAtlasesICBMspace">Iglesiasらの視床核アトラス（ICBM 2009c Sym）</a>で位置のみ照合し、元の確率マップは掲載していません。鳥距溝と中心後回、前頭葉の皮質にはCerebrAの既存区分を参照しています。分布マスクや顕微鏡的な機能境界ではありません。</p><h2>頸髄の終末と延髄の感覚中継</h2>
+<p>T1の拡大図では、外側皮質脊髄線維の終末と前角のα運動ニューロンを別の細胞として示しています。一部の直接結合の学習例で、全線維に共通するものではありません。根拠：<a href="https://pubmed.ncbi.nlm.nih.gov/2328407/">ヒト病理解剖</a>、<a href="https://pubmed.ncbi.nlm.nih.gov/23840034/">マカクの頸髄投射トレーシング</a>。感覚交叉は錐体交叉と分けています。薄束核・楔状束核の表示は既存の延髄モデル内で中継部の位置関係を示す代表点で、核の輪郭や実測線維は示しません（<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10010912/">ヒト延髄の連続組織断面</a>）。</p>

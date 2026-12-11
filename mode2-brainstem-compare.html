@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>脳幹の伝導路を比較｜ATLASCEND Brain</title>
+<style>
+:root{color-scheme:dark;font:16px/1.55 system-ui,sans-serif;background:#0f1827;color:#e7eff8}*{box-sizing:border-box}
+body{max-width:900px;margin:0 auto;padding:clamp(12px,3vw,28px)}h1{font-size:clamp(1.25rem,4vw,1.8rem);margin:.3em 0}p{margin:.55em 0;color:#c0d3e3}a{color:#9fe0ff}
+.panel{border:1px solid #3a5269;border-radius:10px;background:#182638;padding:12px;margin-top:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:.5em 0}
+button{background:#1d3247;color:#e7eff8;border:1px solid #4a627b;border-radius:7px;padding:5px 10px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#2e445c;border-color:#9ab9d4}
+label{display:flex;align-items:center;gap:9px;flex:1;min-width:180px}input{flex:1;min-width:0}
+canvas{display:block;width:min(100%,600px);height:auto;margin:auto;border-radius:8px}
+#current{min-height:1.6em;text-align:center;margin:.25em 0}
+.swatch{display:inline-block;width:.75em;height:.75em;border-radius:2px;margin-right:.45em}
+.small{font-size:.86rem}
+</style>
+<body>
+<a href="./?atlas=pathways">Mode 2 に戻る</a>
+<h1>脳幹の水平断面で伝導路を比較</h1>
+<p>延髄・橋・中脳の同じ断面で、皮質脊髄線維、内側毛帯、脊髄視床路の位置を比べます。色は高さや左右で変わりません。延髄尾側の淡紫は薄束核・楔状束核です。内弓状線維の交叉そのものはこの資料で区分されていません。</p>
+<div class="panel">
+<div class="row" aria-label="脳幹の部位"><button data-zone="medulla">延髄</button><button data-zone="pons">橋</button><button data-zone="midbrain">中脳</button>
+<label>尾側 <input id="level" aria-label="断面の高さ：尾側から吻側" type="range" min="2" max="21" value="12" disabled> 吻側</label></div>
+<div class="row" id="tracts" aria-label="表示する伝導路"></div>
+<p id="state" role="status">断面データを読み込み中…</p>
+<canvas id="axial" width="600" height="380" aria-label="脳幹の水平断面。上が腹側、左が被験者の右側"></canvas>
+<p id="current" class="small" aria-live="polite">断面を指すと名称を表示します。</p>
+</div>
+<p class="small">単一のヒトMRIに基づく区分を色面で再表示しています。実標本写真もMRI画像そのものも表示していません。灰色は参照外形または補助構造です。本体3Dとは別の座標系であり、表示外の起点・終点や線維一本の連続性を示すものではありません。脳幹の皮質脊髄線維は、脊髄で側索・前索に分かれる前の区分です。<a href="./credits.html#brainstem-compare">クレジット</a></p>
+<script src="mode2-pathways.js?v=40"></script>
+<script src="mode2-brainstem-compare.js?v=42"></script>
+</body></html>

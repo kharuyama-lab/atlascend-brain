@@ -81,7 +81,7 @@
     "Anterior occipital sulcus": "前後頭溝",
     "Anterior quadrangular lobule": "小脳四角小葉前部",
     "Aqueduct of midbrain": "中脳水道",
-    "Base of peduncle": "小脳脚基部",
+    "Base of peduncle": "大脳脚底（脚底）",
     "Basilar venous plexus": "脳底静脈叢",
     "Basolateral complex": "扁桃体基底外側核群",
     "Biventral lobule": "小脳二腹小葉",
@@ -425,7 +425,7 @@
 };
   const vermisParts = new Set(['Culmen','Declive','Folium of vermis','Lingula of cerebellum','Nodule of vermis','Pyramis of vermis','Tuber of vermis','Uvula of vermis']);
   const hemisphericParts = new Set(['Anterior quadrangular lobule','Biventral lobule','Gracile lobule','Inferior semilunar lobule','Posterior quadrangular lobule','Superior semilunar lobule','Tonsil of cerebellum','Wing of central lobule']);
-  const peduncleParts = new Set(['Superior cerebellar peduncle','Middle cerebellar peduncle','Inferior cerebellar peduncle','Base of peduncle']);
+  const peduncleParts = new Set(['Superior cerebellar peduncle','Middle cerebellar peduncle','Inferior cerebellar peduncle']);
   const flocculonodularParts = new Set(['Flocculus','Peduncle of flocculus','Nodule of vermis']);
   function hierarchy(node){
     if(!node) return [];
@@ -480,6 +480,88 @@
     if(middle.length && (middle[middle.length-1]===leaf||middle[middle.length-1]===ja))middle.pop();
     return [major,...middle,leaf];
   }
+  // Mode 1 browse taxonomy for the meshes actually available in this atlas.
+  // This is navigation metadata, not a change to the model or its anatomical claims.
+  const learningOrders = {
+    cortex:['前頭葉','頭頂葉','側頭葉','後頭葉','島葉','辺縁葉','葉の境界・表面の溝'],
+    diencephalon:['視床','視床下部','視床上部','後視床（膝状体）','下垂体','視交叉・視索','間脳の白質・交連'],
+    deep_grey:['大脳基底核','扁桃体','前脳基底部'],
+    brainstem:['中脳','橋','延髄'],
+    cerebellum:['小脳半球','小脳虫部','片葉小節系','小脳脚'],
+    arteries:['内頸動脈系','前大脳動脈系','中大脳動脈系','交通動脈','後大脳動脈系','椎骨・脳底動脈系'],
+    veins_sinuses:['硬膜静脈洞','静脈叢'],
+    ventricles:['脳室','脳室に関連する構造'],
+    meninges_dura:['硬膜のひだ'],
+    white_matter:['大脳白質の全体像','交連線維','辺縁系に関連する線維'],
+    tracts:['下行性運動路','感覚・視聴覚関連路','視床放線','皮質線条体路','小脳連絡路','大脳の連合線維'],
+    cranial_nerves:['嗅神経・視神経（I・II）','眼球運動の脳神経（III・IV・VI）','三叉神経系（V）','顔面神経・内耳神経系（VII・VIII）','迷走神経・副神経・舌下神経（X・XI・XII）'],
+  };
+  Object.values(learningOrders).forEach(Object.freeze);
+  Object.freeze(learningOrders);
+  function learningPath(node){
+    if(!node)return [];
+    const {category:cat,label:l}=node,c=node.crumb||[];
+    const major=categories[cat]||'脳・神経', base=names[l]||l;
+    let middle=null,leaf=base;
+    if(cat==='cortex'){
+      const known=[regionJP[node.region],...c.map(x=>regionJP[x])].find(x=>x&&/葉$/.test(x));
+      middle=l==='Circular sulcus of insula'?'島葉':known||'葉の境界・表面の溝';
+    }else if(cat==='diencephalon'){
+      if(c.includes('Thalamus')||l==='Pulvinar')middle='視床';
+      else if(c.includes('Hypothalamus')||/hypothalamus/i.test(l)||l==='Mamillary body')middle='視床下部';
+      else if(l==='Habenula'||l==='Pineal gland')middle='視床上部';
+      else if(/geniculate body/.test(l))middle='後視床（膝状体）';
+      else if(/hypophysis/i.test(l))middle='下垂体';
+      else if(l==='Optic chiasm'||l==='Optic tract')middle='視交叉・視索';
+      else if(l==='Posterior commissure'||l==='Stria medullaris thalami')middle='間脳の白質・交連';
+    }else if(cat==='deep_grey'){
+      if(c.includes('Amygdala'))middle='扁桃体';
+      else if(c.includes('Basal forebrain'))middle='前脳基底部';
+      else middle='大脳基底核';
+    }else if(cat==='brainstem'){
+      if(l==='Midbrain'||c.includes('Midbrain'))middle='中脳';
+      else if(l==='Pons'||c.includes('Pons'))middle='橋';
+      else if(l==='Medulla oblongata'||c.includes('Medulla oblongata'))middle='延髄';
+      if(middle===leaf)leaf+='（全体）';
+    }else if(cat==='cerebellum'){
+      if(flocculonodularParts.has(l))middle='片葉小節系';
+      else if(peduncleParts.has(l))middle='小脳脚';
+      else if(vermisParts.has(l)||l==='Central lobule')middle='小脳虫部';
+      else if(hemisphericParts.has(l))middle='小脳半球';
+    }else if(cat==='arteries'){
+      if(/communicating artery/.test(l))middle='交通動脈';
+      else if(/(anterior cerebral|callosomarginal|pericallosal)/.test(l.toLowerCase()))middle='前大脳動脈系';
+      else if(/middle cerebral|lateral striate/.test(l.toLowerCase()))middle='中大脳動脈系';
+      else if(l==='Posterior cerebral artery')middle='後大脳動脈系';
+      else if(/vertebral|basilar|cerebellar|spinal/i.test(l))middle='椎骨・脳底動脈系';
+      else if(l==='Internal carotid artery'||l==='Ophthalmic artery')middle='内頸動脈系';
+    }else if(cat==='veins_sinuses'){
+      if(/sinus/i.test(l))middle='硬膜静脈洞';
+      else if(/plexus/i.test(l))middle='静脈叢';
+    }else if(cat==='ventricles'){
+      middle=/ventricle/i.test(l)?'脳室':'脳室に関連する構造';
+    }else if(cat==='meninges_dura'){
+      middle='硬膜のひだ';
+    }else if(cat==='white_matter'){
+      if(l==='White matter of telencephalon')middle='大脳白質の全体像';
+      else if(/commissure|corpus callosum/i.test(l))middle='交連線維';
+      else if(l==='Fornix'||l==='Stria terminalis')middle='辺縁系に関連する線維';
+    }else if(cat==='tracts'){
+      if(/corticospinal|corticobulbar|corticopontine|reticulospinal/i.test(l))middle='下行性運動路';
+      else if(/medial lemniscus|optic radiation|acoustic radiation/i.test(l))middle='感覚・視聴覚関連路';
+      else if(/thalamic radiation/i.test(l))middle='視床放線';
+      else if(/corticostriatal/i.test(l))middle='皮質線条体路';
+      else if(/cerebellar peduncle|dentatorubro/i.test(l))middle='小脳連絡路';
+      else if(/fasciculus|frontal aslant/i.test(l))middle='大脳の連合線維';
+    }else if(cat==='cranial_nerves'){
+      if(c.includes('Trigeminal nerve (V)')||l==='Trigeminal nerve (V)')middle='三叉神経系（V）';
+      else if(/\((I|II)\)$/.test(l))middle='嗅神経・視神経（I・II）';
+      else if(/\((III|IV|VI)\)$/.test(l))middle='眼球運動の脳神経（III・IV・VI）';
+      else if(/\(VII\)$/.test(l)||c.includes('Vestibulocochlear nerve (VIII)'))middle='顔面神経・内耳神経系（VII・VIII）';
+      else if(/\((X|XI|XII)\)$/.test(l))middle='迷走神経・副神経・舌下神経（X・XI・XII）';
+    }
+    return [major,middle,leaf].filter(Boolean);
+  }
   function displayTitle(node){return node ? (names[node.label] || node.label) : '';}
 
   // Teaching priority is a navigation aid, never a statement that a structure is unimportant clinically.
@@ -516,6 +598,7 @@
     'Subthalamic nucleus':['間脳の視床下領域にある基底核回路の核。','淡蒼球内節・黒質網様部などへの興奮性投射を介して運動調節に関与する。','損傷では対側のバリズムなど不随意運動が生じうる。'],
     'Hippocampus':['側頭葉内側に位置する海馬体の主要部。','新しいエピソード記憶の形成・保持に重要。','両側性障害では著しい記銘障害が生じうる。'],
     'Corpus callosum':['左右大脳半球を連絡する最大の交連線維束。','左右半球間の感覚・運動・認知情報を連絡する。','障害では半球間の情報統合に問題が生じうる。'],
+    'Base of peduncle':['中脳腹側にある大脳脚の白質部。黒質の腹側に位置します。','皮質脊髄路・皮質核路・皮質橋路が通過します。','上・中・下小脳脚とは異なる構造です。'],
     'Midbrain':['間脳と橋の間に位置する脳幹の上部。大脳脚や被蓋、上・下丘などを含む。','眼球運動、運動調節、感覚情報の中継などに関与する。','病変では眼球運動障害と対側運動障害の組み合わせなどが起こりうる。'],
     'Pons':['中脳と延髄の間の脳幹。橋核や各種脳神経核、長経路を含む。','大脳皮質と小脳の情報連絡、姿勢・運動・感覚調節に関与する。','病変部位により脳神経症候、運動麻痺、感覚障害、運動失調などが生じうる。'],
     'Medulla oblongata':['橋と頸髄をつなぐ脳幹下部。延髄錐体やオリーブなどを含む。','運動・感覚路の通過、呼吸・循環調節、嚥下などに関係する。','病変では交代性症候、嚥下障害、呼吸・循環障害などが問題となる。'],
@@ -586,7 +669,7 @@
     return `${where}${name}。${noteByCategory[cat]||'周囲の解剖学的位置関係を確認する。'}`;
   };
   window.Mode1JP = Object.freeze({
-    names, details, categories, systems, regionJP, hierarchy, displayTitle, priority, generalNote,
+    names, details, categories, systems, regionJP, hierarchy, learningPath, learningOrders, displayTitle, priority, generalNote,
     label: (en) => names[en] || en,
     both: (en) => names[en] ? `${names[en]} / ${en}` : en,
     note: '教育用モデルです。解剖学的位置は近似的で、臨床診断には使用できません。'

@@ -1,5 +1,13 @@
 /* Brain Project - app composition, state & scene wiring */
 
+const MODE1_DEFAULT_HEMIS={left:'on',right:'fade'};
+const MODE1_DEFAULT_FADE=.20;
+const MODE2_CONTEXT_DEFAULTS=Object.freeze({
+  cortex:'fade',white_matter:'fade',deep_grey:'fade',diencephalon:'fade',
+  ventricles:'fade',brainstem:'fade',cerebellum:'fade',spinal:'fade',
+  arteries:'off',veins_sinuses:'off',cranial_nerves:'off',meninges_dura:'off'
+});
+const NEXT_MODE2_CONTEXT_STATE={on:'fade',fade:'off',off:'on'};
 const CAT_ORDER = window.BRAIN.depth; // outer -> inner peel order
 const SHORT = {
   meninges_dura: 'Dura & falx', veins_sinuses: 'Sinuses', arteries: 'Arteries', cortex: 'Cortex',
@@ -8,11 +16,13 @@ const SHORT = {
 };
 
 const PRESETS = [
-  { id: 'whole',  label: '脳全体',     color: 'var(--c-cortex)',         on: ['cortex','cerebellum','brainstem'], cortex: 1,    focus: null },
+  { id: 'whole',  label: '脳全体',     color: 'var(--c-cortex)',         on: CAT_ORDER, cortex: 1,    focus: null },
+  { id: 'surface', label: '大脳皮質', color: 'var(--c-cortex)', on: ['cortex'], cortex: 1, focus: null },
   { id: 'vasc',   label: '脳血管',      color: 'var(--c-arteries)',       on: ['arteries','veins_sinuses'],        cortex: 0.12, focus: 'arteries' },
   { id: 'willis', label: 'ウィリス動脈輪', color: 'var(--c-arteries)',       on: ['arteries'],                        cortex: 0.08, focus: 'arteries',
     subset: { arteries: ['Anterior cerebral artery', 'Anterior communicating artery', 'Internal carotid artery', 'Posterior communicating artery', 'Posterior cerebral artery', 'Basilar artery'] } },
   { id: 'vent',   label: '脳室',       color: 'var(--c-ventricles)',     on: ['ventricles'],                      cortex: 0.10, focus: 'ventricles' },
+  { id: 'dura',   label: '髄膜・硬膜',  color: 'var(--c-meninges_dura)',  on: ['meninges_dura','veins_sinuses'],   cortex: 0.30, focus: null },
   { id: 'limbic', label: '辺縁系',    color: 'var(--c-deep_grey)',      on: ['deep_grey','white_matter','diencephalon'], cortex: 0.12, focus: 'deep_grey',
     // Only the true limbic structures - excludes corpus callosum, basal ganglia, thalamus, geniculate/optic relays, etc.
     subset: {
@@ -20,18 +30,31 @@ const PRESETS = [
       white_matter: ['Fornix', 'Hippocampal commissure', 'Stria terminalis', 'Anterior commissure'],
       diencephalon: ['Mamillary body', 'Preoptic hypothalamus', 'Anterior hypothalamus', 'Tuberal hypothalamus', 'Lateral hypothalamus', 'Posterior hypothalamus', 'Habenula', 'Stria medullaris thalami'],
     } },
-  { id: 'deep',   label: '深部灰白質',        color: 'var(--c-deep_grey)',      on: ['deep_grey','diencephalon'],   cortex: 0.12, focus: 'deep_grey' },
-  { id: 'bgnuc',  label: '大脳基底核',    color: 'var(--c-deep_grey)',      on: ['deep_grey','brainstem'],           cortex: 0.10, focus: 'deep_grey',
-    // Caudate/putamen/accumbens + the atlas-derived pallidal & subthalamic nuclei (GPe/GPi, STN, SN) and the brainstem red nucleus.
+  { id: 'thalnuc', label: '間脳・視床', color: 'var(--c-diencephalon)', on: ['diencephalon','deep_grey'], cortex: 0.10, focus: 'diencephalon',
+    // Keep the legacy preset ID for shared links. Limit this view to the model's
+    // diencephalic structures rather than all atlas entries grouped near them.
+    subset: {
+      diencephalon: ['Pulvinar', 'Anterior nuclei of thalamus', 'Mediodorsal nucleus', 'Ventral laterodorsal nucleus', 'Ventral lateroventral nucleus', 'Ventral anterior nucleus', 'Intralaminar and lateral posterior nuclei', 'Lateral geniculate body', 'Medial geniculate body',
+        'Preoptic hypothalamus', 'Anterior hypothalamus', 'Tuberal hypothalamus', 'Lateral hypothalamus', 'Posterior hypothalamus', 'Mamillary body', 'Habenula', 'Pineal gland', 'Stria medullaris thalami', 'Posterior commissure'],
+      deep_grey: ['Subthalamic nucleus'],
+    } },
+  { id: 'bgnuc',  label: '大脳基底核',    color: 'var(--c-deep_grey)',      on: ['deep_grey'], cortex: 0.10, focus: 'deep_grey',
+    // Caudate/putamen/accumbens + the atlas-derived pallidal & subthalamic nuclei (GPe/GPi, STN, SN).
     subset: {
       deep_grey: ['Caudate nucleus', 'Putamen', 'Nucleus accumbens', 'Globus pallidus external', 'Globus pallidus internal', 'Subthalamic nucleus', 'Substantia nigra'],
-      brainstem: ['Red nucleus'],
     } },
-  { id: 'thalnuc', label: '視床核', color: 'var(--c-diencephalon)',   on: ['diencephalon'],                    cortex: 0.10, focus: 'diencephalon',
-    subset: { diencephalon: ['Pulvinar', 'Anterior nuclei of thalamus', 'Mediodorsal nucleus', 'Ventral laterodorsal nucleus', 'Ventral lateroventral nucleus', 'Ventral anterior nucleus', 'Intralaminar and lateral posterior nuclei', 'Lateral geniculate body', 'Medial geniculate body'] } },
+
   { id: 'nerves', label: '脳神経',   color: 'var(--c-cranial_nerves)', on: ['cranial_nerves','brainstem'],      cortex: 0.12, focus: 'cranial_nerves' },
-  { id: 'dura',   label: '髄膜・硬膜',  color: 'var(--c-meninges_dura)',  on: ['meninges_dura','veins_sinuses'],   cortex: 0.30, focus: null },
 ];
+
+// A preset is a selectable scope, not just a set of visible background layers.
+function mode1PresetHas(preset,node){
+  if(!node)return false;
+  if(!preset||preset.id==='whole')return true;
+  return preset.on.includes(node.category) &&
+    (preset.id!=='surface'||node.label!=='Hippocampus') &&
+    (!preset.subset?.[node.category]||preset.subset[node.category].includes(node.label));
+}
 
 // Mode 2 reuses the HCP-derived original pathways. The expanded metadata lives in mode2-pathways.js.
 const MODE1_PATHWAYS = [
@@ -71,7 +94,7 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "accent": "#3A66FF",
   "stage": "deep blue",
   "surface": "frosted",
-  "autorotate": true,
+  "autorotate": false,
   "glow": 1.06
 }/*EDITMODE-END*/;
 
@@ -105,6 +128,24 @@ function App() {
 
   // Pathway state must be defined BEFORE pathwayNodeIds useMemo reads it.
   const [selectedTracts, setSelectedTracts] = React.useState(['Corticospinal tract']);
+  const [tractNotesId,setTractNotesId]=React.useState('');
+  const [tractNotesOpen,setTractNotesOpen]=React.useState(false);
+  const tractDiagramRef=React.useRef(null);
+  const tractNotesBody=React.useRef(null);
+  const openTractDiagram=React.useRef(false);
+  const sectionDetailsRef=React.useRef(null);
+  React.useEffect(()=>{
+    if(tractNotesBody.current)tractNotesBody.current.scrollTop=0;
+    if(tractDiagramRef.current){
+      tractDiagramRef.current.open=openTractDiagram.current;
+      if(openTractDiagram.current&&tractNotesOpen)tractDiagramRef.current.scrollIntoView({block:'nearest'});
+    }
+    if(tractNotesOpen&&sectionDetailsRef.current) sectionDetailsRef.current.open=false;
+  },[tractNotesOpen,tractNotesId]);
+  const tractNotesActive=tractNotesId||selectedTracts[0]||'Corticospinal tract';
+  const tractArticle=window.Mode2TractNotes?.[tractNotesActive];
+  const tractHeading=window.Mode2Pathways?.PATHWAYS?.find(t=>t.id===tractNotesActive);
+
   // Mode 3 controls live in the persistent left control panel, as in Modes 1/2.
   const [mode3Mod, setMode3Mod] = React.useState('t1');
   const [mode3CTWindow, setMode3CTWindow] = React.useState('brain');
@@ -112,26 +153,52 @@ function App() {
   const [mode3Position, setMode3Position] = React.useState(null);
   const [mode3Meta, setMode3Meta] = React.useState({});
   const [mode3Fit, setMode3Fit] = React.useState(0);
+  const mode3View=React.useRef({axial:{zoom:1,panX:0,panY:0},coronal:{zoom:1,panX:0,panY:0},sagittal:{zoom:1,panX:0,panY:0}});
+  const fitMode3Images=()=>{
+    for(const t of Object.values(mode3View.current)){t.zoom=1;t.panX=0;t.panY=0;}
+    setMode3Fit(v=>v+1);
+  };
   // Mode 3 lesion controls are owned here; the panel and viewer share one state.
   const [mode3LesionEnabled, setMode3LesionEnabled] = React.useState(false);
   const [mode3LesionKind, setMode3LesionKind] = React.useState('ischemia');
   const [mode3LesionRegion, setMode3LesionRegion] = React.useState('mca');
   const [mode3LesionTime, setMode3LesionTime] = React.useState(0);
   const [mode3LesionView, setMode3LesionView] = React.useState('realistic');
-  const [selectedTerritories,setSelectedTerritories]=React.useState([]);
-  const [territoryOpacity,setTerritoryOpacity]=React.useState(.48);
+  const [selectedTerritories,setSelectedTerritories]=React.useState(['ACA','MCA','PCA']);
+  const [territoryOpacity,setTerritoryOpacity]=React.useState(window.Mode2Territories?.DEFAULT_OPACITY??.80);
+  const [territorySide,setTerritorySide]=React.useState('both');
   const [showSelectedArteries,setShowSelectedArteries]=React.useState(true);
   const [selectedLesion,setSelectedLesion]=React.useState(null);
-  const [lesionSide,setLesionSide]=React.useState('left');
   // Mode 2 subview is owned by App so visualization state and panel never diverge.
   const [mode2Panel,setMode2Panel]=React.useState('routes');
+  const [mode2Disclosures,setMode2Disclosures]=React.useState({});
+  const onMode2Disclosure=(key,open)=>setMode2Disclosures(old=>old[key]===open?old:{...old,[key]:open});
+  const [cordRoots,setCordRoots]=React.useState(true);
+  React.useEffect(()=>{sceneRef.current?.setMode2CordRoots?.(cordRoots);},[cordRoots]);
+  const [mode2STTVariant,setMode2STTVariant]=React.useState(0);
+  const [mode2ContextParts,setMode2ContextParts]=React.useState(MODE2_CONTEXT_DEFAULTS);
+  function cycleMode2ContextPart(part){
+    if(!Object.prototype.hasOwnProperty.call(MODE2_CONTEXT_DEFAULTS,part))return;
+    setMode2ContextParts(old=>({...old,[part]:NEXT_MODE2_CONTEXT_STATE[old[part]]}));
+  }
+  // Hemisphere visibility controls only 3D context, not tract origin or axial overlays.
+  const [mode2ContextHemis,setMode2ContextHemis]=React.useState({left:'on',right:'fade'});
+  function setMode2ContextAll(state){
+    setMode2ContextParts(Object.fromEntries(Object.keys(MODE2_CONTEXT_DEFAULTS).map(key=>[key,state])));
+    setMode2ContextHemis({left:state,right:state});
+  }
+  function cycleMode2ContextHemi(side){
+    if(side!=='left'&&side!=='right')return;
+    setMode2ContextHemis(old=>({...old,[side]:NEXT_MODE2_CONTEXT_STATE[old[side]]}));
+  }
+  const [mode2FadeOpacity,setMode2FadeOpacity]=React.useState(.06);
   // In onset view, clinical lesion visibility takes priority. Previous selections
   // stay intact and can be overlaid explicitly without modifying Mode 1.
   const [lesionShowTerritories,setLesionShowTerritories]=React.useState(false);
 
   // ---- build grouped tree (memo) ----
   const groups = React.useMemo(() => {
-    return CAT_ORDER.filter(cat => cat !== 'tracts').map(cat => {
+    return CAT_ORDER.map(cat => {
       const ns = nodes.filter(n => n.category === cat);
       const byRegion = {};
       ns.forEach(n => { (byRegion[n.region] = byRegion[n.region] || []).push({ id: n.id, label: n.label, side: n.side, region:n.region, crumb:n.crumb, category:n.category }); });
@@ -144,7 +211,12 @@ function App() {
   const nodeById = React.useMemo(() => { const m = {}; nodes.forEach(n => m[n.id] = n); return m; }, []);
   const pathwayNodeIds = React.useMemo(() => {
     const names = new Set(selectedTracts);
-    if(names.has('Anterior corticospinal tract'))names.add('Corticospinal tract');
+    // The legacy RST file runs from cerebrum down to pons. It is not the
+    // reticulospinal neurons' projection between brainstem and cord.
+    names.delete('Reticulospinal tract');
+    for(const id of window.Mode2Teaching?.overlayIds||[])if(id!=='Corticospinal tract')names.delete(id);
+    // The anterior route has its own overlay; selecting it must not show the native lateral CST.
+    if(!window.Mode2Teaching&&names.has('Dorsal column–medial lemniscus pathway')) names.add('Medial lemniscus');
     return nodes.filter(n => n.category === 'tracts' && names.has(n.label)).map(n => n.id);
   }, [selectedTracts]);
 
@@ -166,22 +238,87 @@ function App() {
   // ---- state ----
   const [search, setSearch] = React.useState('');
   const [searchSide, setSearchSide] = React.useState('both');  // filter results to one side
-  const [hemisphere, setHemisphere] = React.useState('left');
+  const [hemisphere, setHemisphere] = React.useState('both');
+  const mode2SavedSide=React.useRef('left');
+  const topologyOrigin=hemisphere==='right'?'right':'left';
+  const studyDiagram=React.useMemo(()=>tractNotesActive==='Corticospinal tract'
+    ?window.Mode2CSTCrossingStudy?.render(topologyOrigin)
+    :window.Mode2OtherTractTopology?.render(tractNotesActive,topologyOrigin),[tractNotesActive,topologyOrigin]);
+
   const [cortexOpacity, setCortexOpacity] = React.useState(1);
-  const [layerOn, setLayerOn] = React.useState(() => { const o = {}; CAT_ORDER.forEach(c => o[c] = ['cortex', 'cerebellum', 'brainstem'].includes(c)); return o; });
+  const [layerOn, setLayerOn] = React.useState(() => Object.fromEntries(CAT_ORDER.map(c=>[c,true])));
   const [expanded, setExpanded] = React.useState(() => new Set());
   const [selectedId, setSelectedId] = React.useState(null);
   const [isolatedIds, setIsolatedIds] = React.useState(null);
   const [activePreset, setActivePreset] = React.useState('whole');
   const [atlasMode, setAtlasMode] = React.useState('anatomy');
+  const [mode1Axis,setMode1Axis]=React.useState('whole');
+  const [mode1Spin,setMode1Spin]=React.useState('idle');
+  const [mode1Levels,setMode1Levels]=React.useState({x:57,y:57,z:57});
+  const [mode1Color,setMode1Color]=React.useState('tissue');
+  const [mode1Emphasis,setMode1Emphasis]=React.useState(0);
+  const [mode1NodeDisplay,setMode1NodeDisplay]=React.useState({});
+  const [mode1Hemis,setMode1Hemis]=React.useState(MODE1_DEFAULT_HEMIS);
+  const [mode1FadeOpacity,setMode1FadeOpacity]=React.useState(MODE1_DEFAULT_FADE);
+  const mode1SideAllowed=(side,cat)=>window.Mode1Section.sideState(mode1Hemis,cat,side)!=='off';
+  const mode1KeepCard=React.useRef(false);
+  mode1KeepCard.current=atlasMode==='anatomy'&&mode1NodeDisplay[selectedId]==='off';
+  const mode1Preset=React.useMemo(()=>atlasMode==='anatomy'?PRESETS.find(p=>p.id===activePreset):null,[atlasMode,activePreset]);
+  const mode1Scope=React.useMemo(()=>{
+    if(!mode1Preset||mode1Preset.id==='whole')return null;
+    return new Set(nodes.filter(n=>mode1PresetHas(mode1Preset,n)).map(n=>n.id));
+  },[mode1Preset]);
+  const mode1Groups=React.useMemo(()=>{
+    if(!mode1Scope)return groups;
+    return mode1Preset.on.map(cat=>groups.find(g=>g.cat===cat)).filter(Boolean).map(g=>{
+      const regions=g.regions.map(r=>({...r,items:r.items.filter(n=>mode1Scope.has(n.id))})).filter(r=>r.items.length);
+      return {...g,regions,count:regions.reduce((sum,r)=>sum+r.items.length,0)};
+    }).filter(g=>g.count);
+  },[mode1Preset,mode1Scope,groups]);
+  const [mode1CutStatus,setMode1CutStatus]=React.useState('');
+  const [mode1LocationStatus,setMode1LocationStatus]=React.useState('');
+  const [mode1FocusNote,setMode1FocusNote]=React.useState('');
+  const mode1PickRef=React.useRef(null);
+  const [mode1Hover,setMode1Hover]=React.useState(true);
+  const mode1BeforeFocus=React.useRef(null);
+  const mode1WholeView=React.useRef(null);
+  const mode1RangeLabel=React.useRef(null),mode1RangeInput=React.useRef(null);
+  const mode1Level=mode1Axis==='whole'?100:mode1Levels[mode1Axis] ?? 100;
+  React.useEffect(()=>{
+    if(mode1RangeInput.current)mode1RangeInput.current.value=mode1Level;
+  },[mode1Axis,mode1Level]);
+  React.useEffect(()=>{if(!mode1Hover)setHover(null);},[mode1Hover]);
+  function pickMode1Axis(next){
+    const scene=sceneRef.current;
+    if(next==='whole'){
+      if(mode1WholeView.current)scene?.restoreBookmark?.(mode1WholeView.current);
+      setMode1Axis(next);return;
+    }
+    if(mode1Axis==='whole')mode1WholeView.current=scene?.cameraBookmark?.();
+    if(mode1Levels[next]===100)setMode1Levels(v=>({...v,[next]:57}));
+    setMode1Axis(next);setRotationPaused(true);setHover(null);scene?.orientSection?.(next);scene?.mode1Motion?.();
+  }
+  function slideMode1(v){sceneRef.current?.mode1Slide?.(v);if(mode1RangeLabel.current)mode1RangeLabel.current.value=v+'%';setHover(null);}
+  function keepMode1Level(v){setMode1Levels(o=>o[mode1Axis]===v?o:{...o,[mode1Axis]:v});}
+
+
 
   const [collapsed, setCollapsed] = React.useState(false);
-  const [pos, setPos] = React.useState(() => { try { return JSON.parse(localStorage.getItem('ba_pos')) || { x: 16, y: 16 }; } catch (e) { return { x: 16, y: 16 }; } });
+  const atlasPanelRef=React.useRef(null);
+  const [mobilePanelHeight,setMobilePanelHeight]=React.useState(0);
+  React.useLayoutEffect(()=>{
+    const panel=atlasPanelRef.current;
+    if(!mobile||!panel){setMobilePanelHeight(0);return;}
+    const measure=()=>setMobilePanelHeight(Math.ceil(panel.getBoundingClientRect().height));
+    measure();
+    const observer=new ResizeObserver(measure);observer.observe(panel);
+    return ()=>observer.disconnect();
+  },[mobile,selectedId!=null]);
   const [hover, setHover] = React.useState(null); // {id, x, y}
   const hoverTimerRef = React.useRef(null);
   // Anatomical structure names: ordinary hover tooltip, unchanged in every Mode.
   // Separately, route-specific landmark annotations are controlled in Mode 2.
-  const [showPathwayLandmarks, setShowPathwayLandmarks] = React.useState(false);
+  const [pathwayLabelMode, setPathwayLabelMode] = React.useState('routes');
   const [hint, setHint] = React.useState(true);
   const [posterBusy, setPosterBusy] = React.useState(false);
   const palIdxRef = React.useRef(0);
@@ -224,27 +361,54 @@ function App() {
   const acceptCookies = () => { window.BrainAnalytics && window.BrainAnalytics.grant(); setConsent('granted'); };
   const declineCookies = () => { window.BrainAnalytics && window.BrainAnalytics.deny(); setConsent('denied'); };
 
-  React.useEffect(() => { try { localStorage.setItem('ba_pos', JSON.stringify(pos)); } catch (e) {} }, [pos]);
 
   const sceneRef = React.useRef(null);
   const canvasRef = React.useRef(null);
   // Mode 1 axial anatomical section: same GLB, no CT/MRI volume.
   const axialCanvasRef = React.useRef(null);
+  const mode2GuideRef = React.useRef(null);
   const [axialPercent, setAxialPercent] = React.useState(59);
   const mode2SectionInitialized = React.useRef(false);
   const [showAxial, setShowAxial] = React.useState(true);
   const [axialHover, setAxialHover] = React.useState(null);
+  const [cordLegend,setCordLegend]=React.useState([]);
+  const [axialTerritories,setAxialTerritories]=React.useState('');
+  const [pickedRoute,setPickedRoute]=React.useState(null);
+  const [routeHover3D,setRouteHover3D]=React.useState(null);
+  function inspectDrawnRoute(id){
+    const tract=window.Mode2Pathways?.PATHWAYS.find(p=>p.id===id);
+    if(!tract)return false;
+    setPickedRoute({id,ja:tract.ja,en:tract.en,color:tract.color});
+    openTractDiagram.current=false;
+    if(tractDiagramRef.current)tractDiagramRef.current.open=false;
+    if(sectionDetailsRef.current)sectionDetailsRef.current.open=false;
+    setAxialSelectedStructure(null);setAxialHover(null);setSelectedId(null);
+    setShowAxial(true);setTractNotesId(id);setTractNotesOpen(true);
+    return true;
+  }
+  React.useEffect(()=>{if(atlasMode!=='pathways'){setPickedRoute(null);setRouteHover3D(null);}},[atlasMode]);
   const [axialSelectedStructure,setAxialSelectedStructure]=React.useState(null);
-  const c8MotorCircuit='direct'; // T1: only direct corticomotoneuronal demonstration
+  const currentSliceInfo=axialHover||pickedRoute||axialSelectedStructure;
+  const [showT1Circuit,setShowT1Circuit]=React.useState(false); // optional teaching diagram, separate from CST
   const c8MagnifierRef=React.useRef(null);
   const [spinalTractLayers,setSpinalTractLayers]=React.useState({
     lCST:true,aCST:false,gracilis:false,cuneatus:false,anterolateral:false,spinocerebellar:false
   });
-  // A single named CST selection activates its corresponding spinal WM mask.
-  // The other masks remain independently selectable for comparison.
+  const lastSpinalRoutes=React.useRef(null);
+  // Existing PAM50 territory options are linked, not manufactured 2D
+  // intersections. A user can still override individual spinal layers.
   React.useEffect(()=>{
-    if(atlasMode==='pathways' && selectedTracts.includes('Corticospinal tract'))
-      setSpinalTractLayers(prev=>prev.lCST?prev:{...prev,lCST:true});
+    if(atlasMode!=='pathways'){lastSpinalRoutes.current=null;return;}
+    const link={'Corticospinal tract':['lCST'],'Anterior corticospinal tract':['aCST'],
+      'Dorsal column–medial lemniscus pathway':['gracilis','cuneatus'],'Spinothalamic tract':['anterolateral'],
+      'Ventral spinocerebellar tract':['spinocerebellar']};
+    const prev=lastSpinalRoutes.current||[],now=selectedTracts;
+    lastSpinalRoutes.current=now;
+    const changed=Object.entries(link).filter(([id])=>prev.includes(id)!==now.includes(id));
+    if(changed.length)setSpinalTractLayers(old=>{
+      const out={...old}; for(const [id,keys] of changed)for(const k of keys)out[k]=now.includes(id);
+      return out;
+    });
   },[atlasMode,selectedTracts]);
   // These masks are anatomical teaching territories; the 3D schematic model
   // has not yet been co-registered to PAM50. Never overlay heuristic 3D dots.
@@ -252,20 +416,9 @@ function App() {
     window.SpineAtlasSection?.setTractOptions?.(spinalTractLayers);
     sceneRef.current?.redrawAxialSlice?.();
   },[spinalTractLayers,sceneReady]);
-  React.useEffect(()=>{
-    const active=atlasMode==='pathways' && selectedTracts.includes('Corticospinal tract');
-    const mode=active?c8MotorCircuit:'off';
-    window.SpineAtlasSection?.setCircuitMode?.(mode);
-    window.SpineAtlasSection?.setCSTOriginSide?.(hemisphere);
-    window.SpineAtlasSection?.setMode2CSTFocus?.(active); 
-    sceneRef.current?.setMode2MotorCircuit?.(mode);
-    sceneRef.current?.redrawAxialSlice?.();
-  },[c8MotorCircuit,atlasMode,selectedTracts,hemisphere,sceneReady]);
   // The spinal section uses height-dependent educational WM/GM shapes, with the 3D exterior unchanged.
   // Mark it separately from the brain's pre-generated atlas images.
   const axialInfo = sceneReady && sceneRef.current?.getAxialInfo?.();
-  const axialIsSpinal = !!(axialInfo && axialInfo.loaded && axialInfo.min +
-    (axialInfo.max - axialInfo.min) * axialPercent / 100 < axialInfo.brainMin);
   // Mode2-only anatomical level navigation. Mode1 keeps its original 101-step control.
   const mode2SliceLevels = atlasMode==='pathways' && axialInfo?.loaded
     ? (sceneRef.current?.getMode2SectionLevels?.()||[]) : [];
@@ -273,14 +426,104 @@ function App() {
     Math.abs(item.percent-axialPercent)<Math.abs(mode2SliceLevels[best]?.percent-axialPercent)
       ? i : best,0);
   const chosenMode2Level=mode2SliceLevels[closestMode2Level]||null;
+  const axialIsSpinal=chosenMode2Level?.part==='cord';
+  const axialJunction=!!chosenMode2Level?.junction;
+  const cordDorsalExample=!['C1','C1-C2'].includes(chosenMode2Level?.segment);
+  const t1CircuitVisible=showT1Circuit&&chosenMode2Level?.segment==='T1'&&mode2Panel==='routes';
+  React.useEffect(()=>{
+    if(chosenMode2Level?.segment!=='T1'||atlasMode!=='pathways'||mode2Panel!=='routes'||!selectedTracts.includes('Corticospinal tract'))setShowT1Circuit(false);
+  },[chosenMode2Level?.segment,atlasMode,mode2Panel,selectedTracts]);
+  React.useEffect(()=>{
+    const active=atlasMode==='pathways' && selectedTracts.includes('Corticospinal tract');
+    const mode=active&&t1CircuitVisible?'direct':'off';
+    window.SpineAtlasSection?.setCircuitMode?.(mode);
+    window.SpineAtlasSection?.setCSTOriginSide?.('left');
+    window.SpineAtlasSection?.setMode2CSTFocus?.(active);
+    sceneRef.current?.setMode2MotorCircuit?.(mode);
+    sceneRef.current?.redrawAxialSlice?.();
+  },[t1CircuitVisible,atlasMode,selectedTracts,hemisphere,sceneReady]);
+  const mode2ThalamusBand=selectedTracts.includes('Dentatorubrothalamic tract')&&
+    chosenMode2Level?.referenceZ>=0&&chosenMode2Level.referenceZ<=9;
+  const mode2CerebrumBand=selectedTracts.includes('Superior thalamic radiation')&&
+    chosenMode2Level?.referenceZ>=20&&chosenMode2Level.referenceZ<=36;
+  // The study renderer is selected by the anatomical level and active data,
+  // not by a second user choice. Keep the upper medulla overview + inset,
+  // and use the existing model junction automatically for the lower medulla.
+  const useMode2Stem=false; // The full-field reference never switches when a tract is selected.
+  React.useEffect(()=>{
+    sceneRef.current?.setMode2NativeSection?.(false);
+    setAxialHover(null);setAxialSelectedStructure(null);
+  },[sceneReady,useMode2Stem]);
+
+
   const goMode2Level=(index)=>{
     const item=mode2SliceLevels[Math.max(0,Math.min(mode2SliceLevels.length-1,index))];
-    if(item) {setAxialHover(null);setAxialPercent(item.percent);}
+    if(item) {setAxialHover(null);setAxialSelectedStructure(null);setAxialPercent(item.percent);}
   };
+  const focusSections=[
+    ['内包','thalamic',['Corticopontine tract','Corticospinal tract','Corticobulbar tract','Superior thalamic radiation']],
+    ['錐体交叉','mode2-medulla-alone',['Corticospinal tract','Anterior corticospinal tract','Dorsal column–medial lemniscus pathway','Spinothalamic tract']],
+    ['脊髄最下部','cord-T1',['Dorsal column–medial lemniscus pathway','Spinothalamic tract']]
+  ];
+  const crossingLevel=(levels)=>{
+    const y=sceneRef.current?.mode2CrossingY?.();
+    if(!Number.isFinite(y))return levels.find(x=>x.id==='mode2-medulla-alone');
+    return levels.filter(x=>x.part==='brain').reduce((best,x)=>!best||Math.abs(x.sourceY-y)<Math.abs(best.sourceY-y)?x:best,null);
+  };
+  const wheelNav=React.useRef(null);
+  wheelNav.current={go:goMode2Level,index:closestMode2Level,count:mode2SliceLevels.length};
+  React.useEffect(()=>{
+    const canvas=axialCanvasRef.current;
+    if(atlasMode!=='pathways'||!showAxial||!canvas)return;
+    let sum=0,last=0,raf=0,pending=0;
+    const onWheel=e=>{
+      // Leave pinch/page zoom shortcuts and horizontal trackpad moves alone.
+      if(e.ctrlKey||e.metaKey||!e.deltaY||Math.abs(e.deltaX)>Math.abs(e.deltaY)||!wheelNav.current?.count)return;
+      e.preventDefault();
+      const now=performance.now(), sign=Math.sign(e.deltaY);
+      if(now-last>180||Math.sign(sum)!==sign)sum=0;
+      last=now;
+      if(e.deltaMode!==0||Math.abs(e.deltaY)>=40){pending+=sign;sum=0;}
+      else{
+        sum+=e.deltaY;
+        if(Math.abs(sum)>=32){pending+=sign;sum-=sign*32;}
+      }
+      if(!pending||raf)return;
+      raf=requestAnimationFrame(()=>{
+        raf=0;
+        const n=wheelNav.current,delta=pending;pending=0;
+        n?.go(n.index+delta);
+      });
+    };
+    canvas.addEventListener('wheel',onWheel,{passive:false});
+    return ()=>{canvas.removeEventListener('wheel',onWheel);if(raf)cancelAnimationFrame(raf);};
+  },[atlasMode,showAxial]);
+  function selectMode2Lesion(id){
+    setSelectedLesion(id);
+    if(!id)return;
+    const sourceY=sceneRef.current?.mode2LesionGuideY?.(id);
+    if(!Number.isFinite(sourceY))return;
+    let best=-1,dist=Infinity;
+    for(let i=0;i<mode2SliceLevels.length;i++){
+      const x=mode2SliceLevels[i];if(x.part!=='brain'||x.junction||!Number.isFinite(x.sourceY))continue;
+      const d=Math.abs(x.sourceY-sourceY);
+      if(d<dist){dist=d;best=i;}
+    }
+    if(best>=0)goMode2Level(best);
+  }
+  const activeReferenceZ=chosenMode2Level?.referenceZ;
+  const axialRegion=window.Mode2GuideMap?.regionAt(activeReferenceZ);
+  const cstRegionName=p=>axialRegion?.id==='pons'?'橋底部付近':axialRegion?.id==='midbrain'?'大脳脚底付近':p.ja;
+  const showCSTheight=!useMode2Stem&&!axialIsSpinal&&mode2Panel!=='territory'&&selectedTracts.includes('Corticospinal tract');
+  const cstLeftHere=showCSTheight
+      ?window.Mode2LeftCST?.[activeReferenceZ]||window.Mode2CSTBrainstem?.[activeReferenceZ]:null;
+  const cstRightHere=null;
+  const cstHere=cstLeftHere||cstRightHere;
+  const cstSideHere=cstLeftHere&&cstRightHere?'両側':cstLeftHere?'左':'右';
   // Optional T1 anatomical magnifier: same canvas section, no invented second map.
   React.useEffect(()=>{
     const canvas=c8MagnifierRef.current;
-    if(!canvas||atlasMode!=='pathways'||!selectedTracts.includes('Corticospinal tract')||!String(chosenMode2Level?.label||'').includes('T1'))return;
+    if(!canvas||atlasMode!=='pathways'||!selectedTracts.includes('Corticospinal tract')||!t1CircuitVisible)return;
     const atlas=window.SpineAtlasSection;
     if(!atlas?.renderCanvas)return;
     const source=document.createElement('canvas');source.width=430;source.height=318;
@@ -290,15 +533,36 @@ function App() {
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
     // Enlarges the same T1 lateral funiculus/intermediate gray/ventral horn region.
     ctx.drawImage(source,hemisphere==='right'?210:0,65,220,155,0,0,canvas.width,canvas.height);
-  },[chosenMode2Level?.label,atlasMode,sceneReady,showAxial,hemisphere,selectedTracts]);
+  },[chosenMode2Level?.label,atlasMode,sceneReady,showAxial,hemisphere,selectedTracts,t1CircuitVisible]);
 
 
   // Mode 1 common anatomical-context controls (not preset-specific).
   // ON/Fade/OFF are independent of presets and never reset the camera.
-  // Fade follows the cortex opacity slider in real time; ON=1, OFF=0.
+  // Mode 1 uses the same Fade value for every explicit Fade state.
   const [contextVisibility, setContextVisibility] = React.useState({
     brainstem:'on', cerebellum:'on', spinal:'on', putamen:'fade', thalamus:'fade'
   });
+
+  // Keep the previous Mode 2 layer defaults independent of the new all-on Mode 1.
+  const modeDisplay = React.useRef({});
+  function changeAtlasMode(next) {
+    if(next===atlasMode)return;
+    const key=atlasMode==='anatomy'?'anatomy':'other';
+    const destination=next==='anatomy'?'anatomy':'other';
+    if(key!==destination){
+      modeDisplay.current[key]={layerOn,contextVisibility,activePreset,cortexOpacity};
+      const normal=['cortex','cerebellum','brainstem','white_matter','deep_grey','diencephalon','ventricles'];
+      const defaults={layerOn:Object.fromEntries(CAT_ORDER.map(c=>[c,destination==='anatomy'||normal.includes(c)])),
+        contextVisibility:{brainstem:'on',cerebellum:'on',spinal:'on',putamen:'fade',thalamus:'fade'},
+        activePreset:'whole',cortexOpacity:1};
+      const saved=modeDisplay.current[destination]||defaults;
+      setLayerOn(saved.layerOn);setContextVisibility(saved.contextVisibility);
+      setActivePreset(saved.activePreset);setCortexOpacity(saved.cortexOpacity);
+    }
+    if(atlasMode==='pathways'){mode2SavedSide.current=hemisphere;setHemisphere('both');}
+    if(next==='pathways')setHemisphere(mode2SavedSide.current);
+    setAtlasMode(next);if(next!=='pathways')setTractNotesOpen(false);
+  }
 
   // ---- search matching ----
   const q = search.trim();
@@ -307,16 +571,17 @@ function App() {
     if (!q) return s;
     const lq = q.toLowerCase();
     nodes.forEach(n => {
-      if (n.category === 'tracts') return; // Reserved for Mode 2.
+      if(mode1Scope&&!mode1Scope.has(n.id))return;
+      if(atlasMode==='anatomy'&&!mode1SideAllowed(n.side,n.category))return;
       // side filter: midline structures have no L/R counterpart, so keep them on either side
       if (searchSide !== 'both' && n.side !== 'median' && n.side !== searchSide) return;
       if (n.label.toLowerCase().includes(lq) || n.region.toLowerCase().includes(lq) ||
           (n.crumb || []).some(c => c.toLowerCase().includes(lq)) || n.category.includes(lq) ||
           window.Mode1JP.label(n.label).toLowerCase().includes(lq) ||
-          window.Mode1JP.hierarchy(n).some(h=>h.toLowerCase().includes(lq))) s.add(n.id);
+          (atlasMode==='anatomy'?[...window.Mode1JP.learningPath(n),...window.Mode1JP.hierarchy(n)]:window.Mode1JP.hierarchy(n)).some(h=>h.toLowerCase().includes(lq))) s.add(n.id);
     });
     return s;
-  }, [q, searchSide]);
+  }, [q, searchSide, mode1Scope,mode1Hemis,atlasMode]);
   const matchedCats = React.useMemo(() => { const c = new Set(); matchedIds.forEach(id => c.add(nodeById[id].category)); return c; }, [matchedIds]);
 
   // auto-expand categories with matches
@@ -330,22 +595,36 @@ function App() {
     try {
       s = window.BrainScene.create(canvasRef.current, {
       autorotate: t.autorotate,
+      onMode2Guide: d=>{const path=mode2GuideRef.current;if(path)path.setAttribute('d',d);},
       onReady: () => { setSceneReady(true); setModelProblem(''); },
+      onMode1CutStatus:setMode1CutStatus,onMode1LocationStatus:setMode1LocationStatus,
       onError: (msg) => setModelProblem(String(msg)),
-      onPick: (id) => {
+      onPick: (id, _mesh, hit) => {
         // during a lesson "find this structure" question, a click answers it
         if (id != null && quizFindRef.current) {
           const key = quizFindRef.current.idToKey[id];
           if (key && quizPickRef.current) quizPickRef.current(key);
           return;
         }
+        if(mode1PickRef.current){mode1PickRef.current(id,hit);return;}
         if (id != null) { setSelectedId(id); setRotationPaused(true); setHint(false); } else setSelectedId(null);
       },
-      onHover: (id) => {
+      onRoutePick:inspectDrawnRoute,
+      onLandmarkPick:(part)=>{
+        setAxialHover(null);setPickedRoute(null);setTractNotesOpen(false);
+        setAxialSelectedStructure(part);
+        if(sectionDetailsRef.current)sectionDetailsRef.current.open=true;
+      },
+      onRouteHover:(id,e)=>{
+        const route=window.Mode2Pathways?.PATHWAYS.find(p=>p.id===id);
+        setRouteHover3D(route&&e?{ja:route.ja,color:route.color,x:e.clientX,y:e.clientY}:null);
+        if(route){clearTimeout(hoverTimerRef.current);setHover(null);}
+      },
+      onHover: (id,event) => {
         clearTimeout(hoverTimerRef.current);
         setHover(null);
         if (id != null) {
-          hoverTimerRef.current = setTimeout(() => setHover({id}), 180);
+          hoverTimerRef.current = setTimeout(() => setHover({id,x:event?.clientX,y:event?.clientY}), 110);
         }
       },
       onVR: (active) => setVrActive(active),
@@ -367,7 +646,7 @@ function App() {
   React.useEffect(() => {
     const s = sceneRef.current;
     if (!s) return;
-    s.setAxialCanvas(showAxial && atlasMode!=='imaging' ? axialCanvasRef.current : null);
+    s.setAxialCanvas(showAxial && atlasMode==='pathways' ? axialCanvasRef.current : null,setCordLegend,setAxialTerritories);
     s.setAxialSlice(axialPercent / 100);
   }, [showAxial, sceneReady, atlasMode]);
   React.useEffect(() => {
@@ -376,15 +655,21 @@ function App() {
   React.useEffect(() => {
     const isMode2=atlasMode==='pathways';
     sceneRef.current?.setMode2AxialEnabled?.(isMode2);
+    if(isMode2)sceneRef.current?.setAxialSlice(axialPercent/100);
     if(isMode2 && sceneReady){
       // First entry snaps the plane and 2D image to the same discrete level;
-      // changing Mode 1 ↔ 2 never alters the camera, rotations or other layers.
+      // the Mode 2 camera is independent of the Mode 1 view.
       const levels=sceneRef.current?.getMode2SectionLevels?.()||[];
       if(levels.length){
         if(!mode2SectionInitialized.current){
           mode2SectionInitialized.current=true;
           const initial=levels.find(item=>item.id==='thalamic')||levels[0];
-          setAxialPercent(initial.percent);
+          const sectionParam=new URLSearchParams(location.search).get('section');
+          const deep=sectionParam==='cord-S3–S5'?'cord-T1':sectionParam;
+          const pick=focusSections.find(r=>r[1]===deep);
+          const chosen=pick&&(deep==='mode2-medulla-alone'?crossingLevel(levels):levels.find(x=>x.id===deep));
+          if(chosen){setAxialPercent(chosen.percent);setSelectedTracts(pick[2]);if(chosen.lower)sceneRef.current?.inspectMode2Lower?.(chosen);else sceneRef.current?.inspectMode2Brain?.(chosen);}
+          else setAxialPercent(initial.percent);
         }else setAxialPercent(prev=>{
           const nearest=levels.reduce((best,item)=>Math.abs(item.percent-prev)<Math.abs(best.percent-prev)?item:best,levels[0]);
           return nearest.percent;
@@ -398,50 +683,60 @@ function App() {
   React.useEffect(() => {
     const s = sceneRef.current; if (!s) return;
     const map = {};
-    const syncVascularOverlay = atlasMode==='pathways' &&
-      (mode2Panel!=='lesion' || lesionShowTerritories) && selectedTerritories.length>0;
+    const mode2View=atlasMode==='pathways';
+    const territoryView=mode2View&&mode2Panel==='territory';
+    const lesionView=mode2View&&mode2Panel==='lesion';
+    s.setMode2RoutePresentation?.(mode2View);
+    const showTerritoryLayer=territoryView||lesionView&&lesionShowTerritories;
+    const caseArtery=lesionView&&window.Mode2Lesions?.CASES.find(c=>c.id===selectedLesion)?.artery;
+    const activeTerritory=showTerritoryLayer?(caseArtery?[caseArtery]:selectedTerritories):[];
+    const syncVascularOverlay=activeTerritory.length>0&&showSelectedArteries;
     const isoCats = isolatedIds ? new Set([...isolatedIds].map(id => nodeById[id].category)) : null;
     CAT_ORDER.forEach(cat => {
       let visible = layerOn[cat];
-      let opacity = cat === 'cortex' ? cortexOpacity : 1;
+      let opacity = atlasMode==='anatomy' ? 1 : cat==='cortex'?cortexOpacity:1;
+      let display='on';
+      if(atlasMode==='anatomy'&&cat==='cortex'&&mode1Scope&&!mode1Preset.on.includes('cortex'))display='fade';
       if (q && !matchedCats.has(cat)) opacity *= 0.12;
       if (isoCats) { if (!isoCats.has(cat)) visible = false; else opacity = 1; } // isolated layer fully opaque
       // These three controls are deliberately separate from the presets.
       if(cat === 'brainstem' || cat === 'cerebellum') {
         const state = contextVisibility[cat];
         visible = state !== 'off';
-        opacity = state === 'fade' ? cortexOpacity : 1;
+        if(atlasMode==='anatomy')display=state;
+        else opacity = state === 'fade' ? cortexOpacity : 1;
       }
-      // Deep landmarks are ON/Fade/OFF only in Mode 2, and do not change Mode 1.
-      if(atlasMode==='pathways' && (cat==='deep_grey'||cat==='diencephalon')){
-        const part=cat==='deep_grey'?'putamen':'thalamus';
-        const st=contextVisibility[part]||'fade';
-        visible=st!=='off';opacity=st==='on'?1:.24;
+      if(mode2View&&cat!=='tracts'){
+        const part=mode2ContextParts[cat] || 'off';
+        opacity = part==='off' ? 0 : part==='fade' ? mode2FadeOpacity : 1;
+        visible = opacity>0 && !(cat==='arteries'&&syncVascularOverlay);
+        display = part;
       }
-      if(atlasMode==='pathways' && cat==='cortex') opacity=Math.min(opacity,.14);
-      if(atlasMode==='pathways' && (cat==='brainstem'||cat==='cerebellum') && visible) opacity=Math.min(opacity,.24);
-      // In Mode 2, selected native artery meshes are recolored by a dedicated
-      // overlay. Hide the unselected original pink vascular layer beneath it.
-      if(cat==='arteries' && atlasMode==='pathways' &&
-        (mode2Panel==='territory' || mode2Panel==='lesion' || syncVascularOverlay)) visible=false;
-      if(cat==='tracts') { visible=atlasMode==='pathways';opacity=1; }
-      map[cat] = { visible, opacity };
+      if(cat==='tracts') { if(atlasMode==='pathways')visible=true;opacity=1; }
+      map[cat] = { visible, opacity, display };
     });
     s.setLayers(map);
-    s.setSpinalVisible(contextVisibility.spinal !== 'off');
-    s.setSpinalOpacity(atlasMode==='pathways' && contextVisibility.spinal==='on' ? .22 : (contextVisibility.spinal === 'fade' ? cortexOpacity : 1));
+    s.setMode2ContextHemis?.(mode2View ? mode2ContextHemis : null, mode2FadeOpacity);
+    if(mode2View){
+      const spinalOpacity=mode2ContextParts.spinal==='off'?0:mode2ContextParts.spinal==='fade'?mode2FadeOpacity:1;
+      s.setSpinalVisible(spinalOpacity>0);
+      s.setSpinalOpacity(spinalOpacity);
+    }else{
+      s.setSpinalVisible(contextVisibility.spinal!=='off'&&!(atlasMode==='anatomy'&&contextVisibility.spinal==='fade'&&mode1FadeOpacity===0));
+      s.setSpinalOpacity(contextVisibility.spinal==='fade'?(atlasMode==='anatomy'?mode1FadeOpacity:cortexOpacity):1);
+    }
     s.setSpinalTracts([]); // Legacy disabled in v0.6B; new Mode 2 overlay owns continuity.
-    s.setMode2Pathways?.(atlasMode==='pathways' ? selectedTracts : [], hemisphere, true);
+    const visibleMode2Tracts=atlasMode==='pathways'&&!territoryView?selectedTracts:[];
+    const tractNodes=territoryView?[]:pathwayNodeIds;
+    s.setMode2Pathways?.(visibleMode2Tracts, hemisphere, true);
+    s.setMode2TeachingVariant?.(mode2STTVariant);
     // Suppress the large perfusion overlay in onset view unless specifically requested.
     // Keep saved territory selection for seamless return to the vascular tab.
-    const showTerritoryLayer = atlasMode==='pathways' &&
-      (mode2Panel!=='lesion' || lesionShowTerritories);
-    const currentTerritoryOpacity = mode2Panel==='lesion' ? Math.min(territoryOpacity,.22) : territoryOpacity;
-    s.setMode2Territories?.(showTerritoryLayer ? selectedTerritories : [], hemisphere, currentTerritoryOpacity);
+    s.setMode2Territories?.(activeTerritory,lesionView?'left':territorySide,territoryOpacity,showTerritoryLayer);
     // Same selection / hemisphere / onset visibility as the colored cortical map.
-    s.setMode2Vessels?.(showTerritoryLayer ? selectedTerritories : [], hemisphere, showSelectedArteries);
-    s.setMode2Lesion?.(atlasMode==='pathways' ? selectedLesion : null, lesionSide);
-    s.setHemisphere(hemisphere);
+    s.setMode2Vessels?.(activeTerritory,lesionView?'left':territorySide,showSelectedArteries);
+    s.setMode2Lesion?.(lesionView?selectedLesion:null,'left');
+    s.setHemisphere(mode2View||atlasMode==='anatomy'&&!vrActive?'both':hemisphere,mode2View&&!territoryView);
     s.isolate(isolatedIds ? [...isolatedIds] : null);
     // preset-defined sub-selection (e.g. Circle of Willis = only the ring arteries)
     const preset = PRESETS.find(p => p.id === activePreset);
@@ -453,10 +748,11 @@ function App() {
         subsetMap[cat] = new Set(nodes.filter(n => n.category === cat && labels.has(n.label)).map(n => n.id));
       });
     }
+    if (atlasMode==='anatomy'&&activePreset==='surface') {
+      subsetMap={cortex:new Set(nodes.filter(n=>n.category==='cortex'&&n.label!=='Hippocampus').map(n=>n.id))};
+    }
     if (atlasMode === 'pathways') {
-      subsetMap={...(subsetMap||{}),tracts:new Set(pathwayNodeIds)};
-      subsetMap.deep_grey=new Set(nodes.filter(n=>n.label==='Putamen'||n.label==='Globus pallidus external'||n.label==='Globus pallidus internal').map(n=>n.id));
-      subsetMap.diencephalon=new Set(nodes.filter(n=>n.parent==='Thalamus').map(n=>n.id));
+      subsetMap={...(subsetMap||{}),tracts:new Set(tractNodes)};
     }
     // A manually selected brainstem ON/Fade must show the whole structure,
     // including presets that previously restricted it to a single nucleus.
@@ -465,17 +761,22 @@ function App() {
       delete subsetMap.cerebellum;
     }
     s.setSubset(subsetMap);
-    s.setEmphasized(atlasMode === 'pathways' ? pathwayNodeIds : []);
+    s.setEmphasized(atlasMode === 'pathways' ? tractNodes : []);
     // Only the MODE 2 waypoint chips (e.g., cerebral peduncle, pons, pyramid)
     // are optional. Native mesh hover labels stay enabled in all modes.
-    const showRouteLabels = atlasMode==='pathways' && mode2Panel==='routes' && showPathwayLandmarks;
-    s.setRouteAnnotations(showRouteLabels ? selectedTracts : []);
-    s.setRouteImpulse(atlasMode === 'pathways' ? selectedTracts : []);
+    s.setRouteAnnotations(mode2View&&!territoryView?selectedTracts:[],pathwayLabelMode);
+    s.setRouteImpulse(visibleMode2Tracts.includes('Dorsal column–medial lemniscus pathway')
+      ?[...visibleMode2Tracts,'Medial lemniscus']:visibleMode2Tracts);
     if (selectedId != null) s.selectNode(selectedId); else s.clearSelect();
+    s.setMode1Options?.({enabled:atlasMode==='anatomy',axis:mode1Axis,level:mode1Level,
+      emphasis:mode1Emphasis,colorMode:mode1Color,palette:PAL,selected:selectedId,focused:focusedId,hemisphere:atlasMode==='anatomy'?'both':hemisphere,hemis:mode1Hemis,fadeOpacity:mode1FadeOpacity,layers:map,subset:subsetMap,isolated:isolatedIds,scope:mode1Scope,nodeDisplay:mode1NodeDisplay});
     s.redrawAxialSlice && s.redrawAxialSlice();
     if (firstCompose.current) { s.snap(); firstCompose.current = false; }
-  }, [layerOn, cortexOpacity, hemisphere, q, matchedCats, isolatedIds, selectedId, activePreset, pathwayNodeIds, selectedTracts, contextVisibility, sceneReady, atlasMode, selectedTerritories,territoryOpacity,showSelectedArteries,selectedLesion,lesionSide,mode2Panel,lesionShowTerritories,showPathwayLandmarks]);
+  }, [layerOn, cortexOpacity, hemisphere, q, matchedCats, isolatedIds, selectedId, activePreset, pathwayNodeIds, selectedTracts, contextVisibility, sceneReady, atlasMode, selectedTerritories,territoryOpacity,territorySide,showSelectedArteries,selectedLesion,mode2Panel,mode2ContextParts,mode2ContextHemis,mode2FadeOpacity,lesionShowTerritories,pathwayLabelMode,mode2STTVariant,mode1Axis,mode1Level,mode1Emphasis,mode1Color,palVer,mode1Scope,mode1NodeDisplay,mode1Hemis,mode1FadeOpacity,vrActive,focusedId]);
 
+  React.useEffect(() => {
+    sceneRef.current?.setMode1Spin?.(mode1Spin);
+  }, [mode1Spin,atlasMode,sceneReady]);
   // Switching Mode 1 ↔ Mode 2 does NOT reset or reframe the camera.
 
   React.useEffect(() => { sceneRef.current && sceneRef.current.setAutoRotate(t.autorotate && !rotationPaused); }, [t.autorotate, rotationPaused]);
@@ -496,7 +797,8 @@ function App() {
 
   // ---- actions ----
   const toggleLayer = (cat) => {
-    setActivePreset(null);
+    if(atlasMode!=='anatomy')setActivePreset(null);
+    else if(mode1Preset&&mode1Preset.id!=='whole'&&!mode1Preset.on.includes(cat))return;
     if(cat === 'brainstem' || cat === 'cerebellum') {
       setContextVisibility(old => ({...old,[cat]:old[cat] === 'off' ? 'on' : 'off'}));
     } else setLayerOn(o => ({ ...o, [cat]: !o[cat] }));
@@ -506,14 +808,103 @@ function App() {
     setContextVisibility(old => ({...old,[part]:state}));
   };
   const onExpand = (cat) => setExpanded(s => { const n = new Set(s); n.has(cat) ? n.delete(cat) : n.add(cat); return n; });
-  const showAll = () => { setActivePreset(null); setLayerOn(() => { const o = {}; CAT_ORDER.forEach(c => o[c] = c !== 'tracts'); return o; }); setContextVisibility({brainstem:'on',cerebellum:'on',spinal:'on',putamen:'fade',thalamus:'fade'}); setDepthStop(0); };
+  const showAll = () => { setActivePreset(null); setLayerOn(() => { const o = {}; CAT_ORDER.forEach(c => o[c] = (atlasMode==='anatomy'||c !== 'tracts')); return o; }); setContextVisibility({brainstem:'on',cerebellum:'on',spinal:'on',putamen:'fade',thalamus:'fade'}); setDepthStop(0); };
   const hideAll = () => { setActivePreset(null); setLayerOn(() => { const o = {}; CAT_ORDER.forEach(c => o[c] = false); return o; }); setContextVisibility({brainstem:'off',cerebellum:'off',spinal:'off',putamen:'off',thalamus:'off'}); };
-  const selectNode = (id) => { setSelectedId(id); if(id != null) setRotationPaused(true); setHint(false); };
-  const focusNode = (id) => { sceneRef.current && sceneRef.current.focusNode(id); setRotationPaused(true); setSelectedId(id); setFocusedId(id); setHint(false); };
-  // toggling focus for the selection card: a second press is its own undo (reset view)
-  const toggleFocus = (id) => {
-    if (focusedId === id) { sceneRef.current && sceneRef.current.reset(); setFocusedId(null); }
-    else { sceneRef.current && sceneRef.current.focusNode(id); setFocusedId(id); }
+  const permittedNode=id=>id!=null&&nodeById[id]&&(!mode1Scope||mode1Scope.has(id))&&
+    (atlasMode!=='anatomy'||mode1SideAllowed(nodeById[id].side,nodeById[id].category));
+  function moveToMode1Node(id,{cutHit=false,fromCanvas=false}={}){
+    const sc=sceneRef.current;
+    if(!sc?.hasMode1Node?.(id)){
+      setMode1FocusNote('この構造の3Dモデルは表示できません。解説のみ表示しています。');
+      return false;
+    }
+    if(!mode1BeforeFocus.current)mode1BeforeFocus.current={camera:sc.cameraBookmark(),axis:mode1Axis,levels:mode1Levels};
+    let axis=mode1Axis,level=mode1Level,note='';
+    if(axis!=='whole'&&level<100&&!cutHit){
+      const next=window.Mode1Section.locateSlice(id,axis,level);
+      if(next==null){
+        axis='whole';level=100;setMode1Axis(axis);
+        note='この構造は断面データの範囲外のため、3Dで表示しています。';
+      }else if(next!==level){
+        level=next;setMode1Levels(old=>({...old,[axis]:next}));
+      }
+    }
+    setMode1FocusNote(note);
+    sc.focusMode1Node(id,{axis,level,fromCanvas:fromCanvas&&axis===mode1Axis});
+    setFocusedId(id);setRotationPaused(true);
+    return true;
+  }
+  const selectNode=(id,options={})=>{
+    if(!permittedNode(id))return;
+    if(atlasMode==='anatomy'){
+      const cat=nodeById[id].category;
+      if(!layerOn[cat])setLayerOn(old=>({...old,[cat]:true}));
+      if(['brainstem','cerebellum'].includes(cat)&&contextVisibility[cat]==='off')
+        setContextVisibility(old=>({...old,[cat]:'on'}));
+      if(isolatedIds&&!isolatedIds.has(id))setIsolatedIds(null);
+      if(selectedId!==id){
+        setMode1Emphasis(1);setMode1LocationStatus('');
+        if(mode1NodeDisplay[id]==='off')setMode1NodeDisplay(old=>({...old,[id]:'on'}));
+      }
+      if(moveToMode1Node(id,options))sceneRef.current?.pulseMode1Nodes?.([id]);
+      else setMode1Emphasis(0);
+    }
+    setSelectedId(id);setRotationPaused(true);setHint(false);
+    clearTimeout(hoverTimerRef.current);setHover(null);
+  };
+  const focusNode=(id)=>{
+    if(!permittedNode(id))return;
+    if(atlasMode==='anatomy'){selectNode(id);return;}
+    selectNode(id);const sc=sceneRef.current;
+    if(focusedId==null)mode1BeforeFocus.current={camera:sc?.cameraBookmark?.()};
+    sc?.focusNode(id);setFocusedId(id);
+  };
+  const restoreRecord=()=>{
+    const saved=mode1BeforeFocus.current;
+    if(saved?.camera)sceneRef.current?.restoreBookmark?.(saved.camera);
+    if(saved?.axis){setMode1Axis(saved.axis);setMode1Levels(saved.levels);}
+    mode1BeforeFocus.current=null;setFocusedId(null);setMode1FocusNote('');
+  };
+  const toggleFocus=(id)=>focusedId===id?restoreRecord():focusNode(id);
+  const clearMode1Selection=(restore=true)=>{
+    sceneRef.current?.endMode1Pulse?.();
+    if(focusedId!=null&&restore)restoreRecord();
+    else{mode1BeforeFocus.current=null;setFocusedId(null);}
+    setMode1FocusNote('');setMode1LocationStatus('');setMode1Emphasis(0);setSelectedId(null);
+  };
+  const pulseMode1Branch=(cat,ids)=>{
+    if(atlasMode!=='anatomy'||!ids.length)return;
+    if(selectedId!=null)clearMode1Selection();
+    if(isolatedIds)setIsolatedIds(null);
+    if(!layerOn[cat])setLayerOn(old=>({...old,[cat]:true}));
+    if(['brainstem','cerebellum'].includes(cat)&&contextVisibility[cat]==='off')
+      setContextVisibility(old=>({...old,[cat]:'on'}));
+    clearTimeout(hoverTimerRef.current);setHover(null);
+    sceneRef.current?.pulseMode1Nodes?.(ids);
+  };
+  mode1PickRef.current=atlasMode==='anatomy'&&!vrActive?(id,hit)=>{
+    if(id!=null)selectNode(id,{cutHit:hit?.cutHit,fromCanvas:true});
+    else if(!mode1KeepCard.current)clearMode1Selection(false);
+  }:null;
+  function cycleMode1Hemi(side){
+    const next=({on:'fade',fade:'off',off:'on'})[mode1Hemis[side]];
+    setMode1Hemis(old=>({...old,[side]:next}));
+    const n=nodeById[selectedId];
+    if(next==='off'&&n?.side===side&&!window.Mode1Section.hasOwnSideControl(n.category))clearMode1Selection();
+    clearTimeout(hoverTimerRef.current);setHover(null);
+  }
+  const cycleMode1NodeDisplay=(id)=>{
+    const next=({on:'fade',fade:'off',off:'on'})[mode1NodeDisplay[id]||'on'];
+    setMode1NodeDisplay(old=>({...old,[id]:next}));
+    if(next!=='on'){setMode1Emphasis(0);setIsolatedIds(null);}
+  };
+  const nextMode1Emphasis=()=>{
+    if(selectedId==null||!sceneRef.current?.hasMode1Node?.(selectedId))return;
+    const next=(mode1Emphasis+1)%3;
+    if(next===2)moveToMode1Node(selectedId,{fromCanvas:true});
+    setMode1Emphasis(next);
+    if(next>0&&mode1NodeDisplay[selectedId]&&mode1NodeDisplay[selectedId]!=='on')
+      setMode1NodeDisplay(old=>({...old,[selectedId]:'on'}));
   };
   const focusCat = (cat) => sceneRef.current && sceneRef.current.focusCategory(cat);
   const zoom = (dir) => sceneRef.current && sceneRef.current.zoom(dir);
@@ -522,20 +913,63 @@ function App() {
     s.vr.enter().catch(err => flash('Could not start VR: ' + ((err && err.message) || err)));
   };
   const exitVR = () => { const s = sceneRef.current; if (s) s.vr.exit(); };
+  const resetMode2=()=>{
+    setMode2Panel('routes');setMode2Disclosures({});setSelectedTracts(['Corticospinal tract']);
+    setMode2ContextParts(MODE2_CONTEXT_DEFAULTS);setMode2ContextHemis({left:'on',right:'fade'});
+    setMode2FadeOpacity(.06);setPathwayLabelMode('routes');setMode2STTVariant(0);
+    setSelectedTerritories(['ACA','MCA','PCA']);setTerritoryOpacity(window.Mode2Territories?.DEFAULT_OPACITY??.80);
+    setTerritorySide('both');setShowSelectedArteries(true);
+    setSelectedLesion(null);setLesionShowTerritories(false);setCordRoots(true);setShowT1Circuit(false);
+    setSpinalTractLayers({lCST:true,aCST:false,gracilis:false,cuneatus:false,anterolateral:false,spinocerebellar:false});
+    setShowAxial(true);setPickedRoute(null);setRouteHover3D(null);setTractNotesId('');setTractNotesOpen(false);
+    setAxialHover(null);setAxialSelectedStructure(null);
+    openTractDiagram.current=false;
+    if(tractDiagramRef.current)tractDiagramRef.current.open=false;
+    if(sectionDetailsRef.current)sectionDetailsRef.current.open=false;
+    const level=mode2SliceLevels.find(x=>x.id==='thalamic')||mode2SliceLevels[0];
+    if(level)setAxialPercent(level.percent);
+    sceneRef.current?.resetMode2View?.();
+  };
+  const resetMode3=()=>{
+    setMode3Mod('t1');setMode3CTWindow('brain');setMode3Guide('brain');setMode3Position([0,-16,30]);
+    setMode3LesionEnabled(false);setMode3LesionKind('ischemia');setMode3LesionRegion('mca');
+    setMode3LesionTime(0);setMode3LesionView('realistic');fitMode3Images();
+  };
   const reset = () => {
     setActivePreset('whole'); applyPreset(PRESETS[0], false);
-    setHemisphere('left'); setContextVisibility({brainstem:'on',cerebellum:'on',spinal:'on',putamen:'fade',thalamus:'fade'}); setIsolatedIds(null); setSearch(''); setSelectedId(null); setFocusedId(null); setRotationPaused(false);
+    if(atlasMode==='anatomy'){setMode1Spin('idle');setMode1NodeDisplay({});setMode1Hemis(MODE1_DEFAULT_HEMIS);setMode1FadeOpacity(MODE1_DEFAULT_FADE);}
+    setHemisphere('both');setMode1Axis('whole');setMode1Levels({x:57,y:57,z:57});setMode1Emphasis(0);setMode1Color('tissue');setContextVisibility({brainstem:'on',cerebellum:'on',spinal:'on',putamen:'fade',thalamus:'fade'}); setIsolatedIds(null); setSearch(''); setSelectedId(null); setFocusedId(null); setRotationPaused(false);
     sceneRef.current && sceneRef.current.reset();
   };
 
   const applyPreset = (p, doFocus = true) => {
-    if (p.id === 'pathways') setHemisphere('both');
+    if(!p)return;
+    if(atlasMode==='anatomy'){
+      sceneRef.current?.endMode1Pulse?.();
+      setContextVisibility({brainstem:p.on.includes('brainstem')?'on':'off',
+        cerebellum:p.on.includes('cerebellum')?'on':'off',spinal:p.id==='whole'?'on':'off',
+        putamen:'fade',thalamus:'fade'});
+      if(selectedId!=null&&!mode1PresetHas(p,nodeById[selectedId])){
+        setSelectedId(null);setFocusedId(null);mode1BeforeFocus.current=null;
+      }
+      setMode1Emphasis(0);setHover(null);clearTimeout(hoverTimerRef.current);
+    }else{
+      if(p.id==='pathways')setHemisphere('both');
+      setSelectedId(null);setFocusedId(null);
+    }
     setActivePreset(p.id);
-    setIsolatedIds(null); setSearch(''); setSelectedId(null); setFocusedId(null);  // close any open selection card
+    setIsolatedIds(null);setSearch('');
+
     const o = {}; CAT_ORDER.forEach(c => o[c] = p.on.includes(c) || (c === 'cortex' && p.cortex > 0));
-    setLayerOn(o); setCortexOpacity(p.cortex);
-    if (doFocus && p.focus) setTimeout(() => sceneRef.current && sceneRef.current.focusCategory(p.focus), 60);
-    else if (doFocus) sceneRef.current && sceneRef.current.reset();
+    setLayerOn(o); if(atlasMode!=='anatomy')setCortexOpacity(p.cortex);
+    if(!doFocus)return;
+    if(atlasMode==='anatomy'){
+      if(mode1Axis==='whole'){
+        if(p.focus)sceneRef.current?.focusNodes?.(nodes.filter(n=>mode1PresetHas(p,n)).map(n=>n.id));
+        else sceneRef.current?.reset();
+      }
+    }else if(p.focus)sceneRef.current?.focusCategory(p.focus);
+    else sceneRef.current?.reset();
   };
 
   // ============================================================
@@ -672,10 +1106,12 @@ function App() {
     if (!selNode) return [];
     // only suggest structures that are actually visible on the stage: when a single
     // hemisphere is shown, drop the opposite side (median structures show on both).
-    const sideOk = (s) => hemisphere === 'both' || s === 'median' || s === hemisphere;
-    return nodes.filter(n => n.id !== selNode.id && n.category === selNode.category && n.region === selNode.region && sideOk(n.side))
+    const sideOk = (n) => atlasMode==='anatomy'?mode1SideAllowed(n.side,n.category):hemisphere==='both'||n.side==='median'||n.side===hemisphere;
+    const JP=window.Mode1JP, branch=JP.learningPath(selNode)[1];
+    return nodes.filter(n => (!mode1Scope||mode1Scope.has(n.id)) && n.id !== selNode.id && n.category === selNode.category &&
+      (atlasMode==='anatomy'?JP.learningPath(n)[1]===branch:n.region===selNode.region) && sideOk(n))
       .slice(0, 5).map(n => ({ id: n.id, label: n.label, side: n.side }));
-  }, [selectedId, hemisphere]);
+  }, [selectedId, hemisphere, mode1Scope,mode1Hemis,atlasMode]);
   const description = selNode ? (DESC[selNode.label] || ('A structure of the ' + cats[selNode.category].label.toLowerCase() + ', located in the ' + selNode.region.replace(/_/g, ' ') + '.')) : '';
 
   // mirror the selection into the in-headset 3D info panel (the HTML card isn't visible in VR),
@@ -750,7 +1186,7 @@ function App() {
       if (selectedId != null) { s.focusNode(selectedId); await new Promise(r => setTimeout(r, 750)); }
       const title = selNode ? window.Mode1JP.label(selNode.label) : '脳全体';
       const sub = selNode
-        ? (window.Mode1JP.hierarchy(selNode).join(' › ')
+        ? ((atlasMode==='anatomy'?window.Mode1JP.learningPath(selNode):window.Mode1JP.hierarchy(selNode)).join(' › ')
            + (selNode.side !== 'median' ? '  ·  ' + (selNode.side === 'left' ? '左' : '右') : ''))
         : '脳の神経解剖';
       const url = s.capturePoster(2400, 1500, { title, subtitle: sub, color: selNode ? PAL[selNode.category] : t.accent });
@@ -770,11 +1206,16 @@ function App() {
     else if (mode === 'learn' && openLessonId) { p.set('lesson', openLessonId); }
     else {
       if (activePreset && activePreset !== 'whole') p.set('preset', activePreset);
-      if (hemisphere !== 'left') p.set('hemi', hemisphere);
+      if(atlasMode==='anatomy'){
+        p.set('hl',mode1Hemis.left);p.set('hr',mode1Hemis.right);p.set('fade',String(Math.round(mode1FadeOpacity*100)));
+      }else if(hemisphere!=='left')p.set('hemi',hemisphere);
       if (selectedId != null) {
         p.set('sel', String(selectedId));
         if (focusedId === selectedId) p.set('focus', '1');   // shared from focused mode -> reopen focused
       }
+    }
+    if(atlasMode==='anatomy'&&mode1Axis!=='whole'){
+      p.set('cut',mode1Axis);p.set('level',String(mode1Levels[mode1Axis]));
     }
     return location.origin + location.pathname + '?' + p.toString();
   };
@@ -793,6 +1234,7 @@ function App() {
     if (didRestore.current) return; didRestore.current = true;
     let p; try { p = new URLSearchParams(location.search); } catch (e) { return; }
     if (![...p.keys()].length) return;
+    if(p.get('atlas')==='pathways')changeAtlasMode('pathways');
     if (p.get('sys')) {
       const id = p.get('sys');
       if (window.SYS.SYSTEMS.some(s => s.id === id)) {
@@ -803,8 +1245,20 @@ function App() {
       openLesson(p.get('lesson'));
     } else {
       if (['explore','systems'].includes(p.get('mode'))) setMode(p.get('mode'));
-      if (p.get('preset')) { const pr = PRESETS.find(x => x.id === p.get('preset')); if (pr) applyPreset(pr); }
-      if (p.get('hemi')) setHemisphere(p.get('hemi'));
+      if (p.get('preset')) { const pr = PRESETS.find(x => x.id === p.get('preset')); if (pr) applyPreset(pr,!p.has('cut')); }
+      if(p.get('hemi')){
+        const old=p.get('hemi');setHemisphere(old);
+        if(['left','right','both'].includes(old))setMode1Hemis({left:old==='right'?'off':'on',right:old==='left'?'off':'on'});
+      }
+      const hl=p.get('hl'),hr=p.get('hr'), valid=v=>['on','fade','off'].includes(v);
+      if(valid(hl)&&valid(hr))setMode1Hemis({left:hl,right:hr});
+      if(p.has('fade')&&Number.isFinite(+p.get('fade')))setMode1FadeOpacity(Math.max(0,Math.min(100,+p.get('fade')))/100);
+      const cut=p.get('cut'), percent=Number(p.get('level')??57);
+      if(['x','y','z'].includes(cut)&&Number.isFinite(percent)){
+        mode1WholeView.current=sceneRef.current?.cameraBookmark?.();
+        setMode1Axis(cut);setMode1Levels(v=>({...v,[cut]:Math.max(0,Math.min(100,percent))}));
+        sceneRef.current?.orientSection?.(cut);
+      }
       if (p.get('sel')) { const id = parseInt(p.get('sel'), 10); if (!isNaN(id) && nodeById[id]) pendingDeep.current = { id, focus: p.get('focus') === '1' }; }
     }
   }, []);
@@ -823,186 +1277,162 @@ function App() {
     const h = (e) => {
       if (e.target.tagName === 'INPUT') { if (e.key === 'Escape') e.target.blur(); return; }
       if (e.key === '/') { e.preventDefault(); const i = document.querySelector('.glass input'); i && i.focus(); }
-      else if (e.key === 'Escape') { if (isolatedIds) clearIsolate(); else setSelectedId(null); }
+      else if (e.key === 'Escape') { if (isolatedIds) clearIsolate(); else if(atlasMode==='anatomy')clearMode1Selection(); else setSelectedId(null); }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [isolatedIds]);
+  }, [isolatedIds,atlasMode,focusedId]);
 
   const hoverNode = hover ? nodeById[hover.id] : null;
+  const selectionCard = <SelectionCard node={selNode} color={selNode ? PAL[selNode.category] : null}
+        catLabel={selNode ? (window.Mode1JP.categories[selNode.category] || cats[selNode.category].label) : ''} description={description} related={related}
+        rotationPaused={rotationPaused} onResumeRotation={() => { setRotationPaused(false); setTweak('autorotate', true); }}
+        onSelect={selectNode} onRelated={focusNode} onFocus={toggleFocus} onIsolate={isolateNode} onClose={atlasMode==='anatomy'?()=>clearMode1Selection():()=>setSelectedId(null)}
+        unified={atlasMode==='anatomy'} unifiedDetails={atlasMode==='anatomy'||atlasMode==='pathways'} emphasis={mode1Emphasis} onNextEmphasis={nextMode1Emphasis}
+        locationStatus={mode1LocationStatus||mode1FocusNote} canLocateAgain={mode1LocationStatus==='現在の断面には対象が写っていません。'}
+        onLocateAgain={()=>moveToMode1Node(selectedId)}
+        nodeDisplay={mode1NodeDisplay[selectedId]||'on'} onNextNodeDisplay={()=>cycleMode1NodeDisplay(selectedId)}
+        isolated={!!isolatedIds} focused={selNode && focusedId === selNode.id} onClearIsolate={clearIsolate} mobile={mobile} docked={atlasMode==='pathways'} />;
 
   return (
     <React.Fragment>
-      <div className="stage" />
-      <canvas ref={canvasRef} className="three" style={{visibility:atlasMode==='imaging'?'hidden':'visible'}} />
-      {atlasMode==='imaging' && <Mode3Viewer mobile={mobile} mod={mode3Mod} windowMode={mode3CTWindow} sourceSceneRef={sceneRef} position={mode3Position} setPosition={setMode3Position} onMeta={setMode3Meta} fitSignal={mode3Fit} lesionEnabled={mode3LesionEnabled} lesionKind={mode3LesionKind} lesionRegion={mode3LesionRegion} lesionTime={mode3LesionTime} lesionView={mode3LesionView}/>}
+      <div className="atlas-mode-workspace" data-workbench={atlasMode==='pathways'?'true':undefined}
+        data-docked={collapsed?'false':'true'} data-mobile={mobile?'true':undefined}
+        style={{'--atlas-mobile-panel-space':mobilePanelHeight+'px'}}>
+      <div className="atlas-model-viewport" data-mode1={atlasMode==='anatomy'?'true':undefined}
+        data-mode2={atlasMode==='pathways'?'true':undefined}
+        data-with-axial={atlasMode==='pathways'&&showAxial?'true':undefined}
+        data-mobile={mobile?'true':undefined} data-panel-collapsed={collapsed?'true':undefined}
+        data-model-hidden={atlasMode==='imaging'?'true':undefined}
+        style={{'--atlas-mobile-panel-space':mobile&&mobilePanelHeight?mobilePanelHeight+14+'px':'0px'}}>
+        <div className="stage" />
+        <canvas ref={canvasRef} className="three" />
+        {atlasMode==='pathways'&&<>
+          <svg className="atlas-m2-3d-guide" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+            <path ref={mode2GuideRef} d="" vectorEffect="non-scaling-stroke"/>
+          </svg>
+          <div className="atlas-m2-3dhead"><strong>3Dマップ</strong><small title="水色の輪は断面の高さ、動く光は模式的な伝導方向です。">輪：断面高　光：伝導方向</small>
+            <span className="atlas-m2-view-presets" role="group" aria-label="3Dマップの視点">
+            <button type="button" aria-label="脳と脊髄全体を画面に収める" title="脳と脊髄全体を画面に収める"
+               onClick={()=>sceneRef.current?.resetMode2View?.(true)}>全体表示</button>
+              {[['A','前方'],['P','後方'],['R','右側'],['L','左側']].map(([code,label])=>
+                <button key={code} type="button" title={label+'から見る'} aria-label={label+'から見る'}
+                  onClick={()=>sceneRef.current?.orientMode2View?.(code)}>{code}</button>)}
+            </span></div>
+        </>}
+      </div>
+      {atlasMode==='imaging' && <Mode3Viewer mobile={mobile} mod={mode3Mod} windowMode={mode3CTWindow} sourceSceneRef={sceneRef} position={mode3Position} setPosition={setMode3Position} onMeta={setMode3Meta} transformRef={mode3View} fitSignal={mode3Fit} lesionEnabled={mode3LesionEnabled} lesionKind={mode3LesionKind} lesionRegion={mode3LesionRegion} lesionTime={mode3LesionTime} lesionView={mode3LesionView}/>}
       {atlasMode!=='imaging' && modelProblem && <div role="alert" style={{position:'absolute',left:'50%',top:76,transform:'translateX(-50%)',maxWidth:560,zIndex:15,
         background:'rgba(17,23,36,.95)',color:'#f5d2ca',border:'1px solid #c87866',borderRadius:10,
         fontSize:12,lineHeight:1.6,padding:'10px 14px',pointerEvents:'none',whiteSpace:'pre-wrap'}}>
         3Dモデルの読み込みを確認できません：{modelProblem}
       </div>}
 
-      {/* MODE 1 axial anatomical contours: simultaneous with the rotatable brain.
-          Uses actual mesh-plane intersections, not a stack of MR/CT images. */}
-      {showAxial && atlasMode!=='imaging' ? (
-        <section aria-label="水平断面" style={{position:'absolute', zIndex:10,
-          top:mobile?'auto':118, bottom:mobile?12:'auto', right:mobile?10:18,
-          width:mobile?'min(275px, 70vw)':'min(385px, 35vw)',
-          padding:'12px 12px 10px', borderRadius:14,
-          maxHeight:mobile?'calc(100dvh - 130px)':'calc(100dvh - 228px)',
-          overflowY:'auto',overscrollBehavior:'contain',scrollbarWidth:'thin',
-          boxSizing:'border-box',
-          background:'rgba(14,22,35,0.92)', border:'1px solid rgba(176,205,235,.25)',
-          boxShadow:'0 10px 30px rgba(0,0,0,.3)', color:'#edf3fa'}}>
-          <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', gap:6, marginBottom:8}}>
-            <div>
-              <strong style={{fontSize:13}}>水平断面 <small style={{fontWeight:500,opacity:.74}}>Axial</small></strong>
-              <div style={{fontSize:10, opacity:.7}}>{axialIsSpinal?'PAM50代表髄節（3D高さは模式対応）':(atlasMode==='pathways'?'代表断面・3Dガイド連動':'3D解剖モデルの同一高さ')}</div>
-            </div>
-            <button type="button" aria-label="断面を閉じる" title="断面を非表示"
-              onClick={()=>setShowAxial(false)}
-              style={{background:'transparent',border:'1px solid #647489',borderRadius:6,
-                      color:'#dce9f7',cursor:'pointer',fontSize:12,padding:'3px 7px'}}>×</button>
-          </div>
-          <div style={{fontSize:10,color:'#b9d9ec',marginBottom:5}}>R＝被検者右、L＝被検者左（画像は足側から見た表示）</div>
-          <div style={{display:'flex',gap:10,alignItems:'stretch'}}>
-            <canvas ref={axialCanvasRef}
+      {atlasMode==='anatomy' && <aside className="m1-slice-tools glass" aria-label="Mode 1 表示">
+        <div className="m1-title">脳の表示 <span className="m1-pilot">左右2列プレビュー</span></div>
+        <div className="m1-controls" role="group" aria-label="断面方向">
+          {[['whole','全体'],['x','矢状'],['y','水平'],['z','冠状']].map(([key,name])=><button key={key} type="button" aria-pressed={mode1Axis===key} disabled={!sceneReady&&key!=='whole'} onClick={()=>pickMode1Axis(key)}>{name}</button>)}
+        </div>
+        <label className="m1-slider">切断位置 <input ref={mode1RangeInput} type="range" key={mode1Axis} defaultValue={mode1Level} min="0" max="100" step=".1" aria-label="切断位置" disabled={mode1Axis==='whole'} onInput={e=>slideMode1(+e.currentTarget.value)} onPointerUp={e=>keepMode1Level(+e.currentTarget.value)} onKeyUp={e=>keepMode1Level(+e.currentTarget.value)} onBlur={e=>keepMode1Level(+e.currentTarget.value)} /><output ref={mode1RangeLabel}>{mode1Level}%</output></label>
+        {mode1Axis!=='whole'&&<div className="m1-direction" aria-label="切断位置スライダーの方向">
+          <span>{{x:'右',y:'下',z:'後'}[mode1Axis]}</span><span>{{x:'左',y:'上',z:'前'}[mode1Axis]}</span>
+        </div>}
+        <div className="m1-color-line"><span>色分け</span><div className="m1-controls" role="group" aria-label="色分け">
+          {[['tissue','組織別'],['region','脳地図別']].map(([key,name])=><button key={key} type="button" aria-pressed={mode1Color===key} title={key==='region'?'元アトラスの葉・部位区分。Brodmann領野ではありません。':'元アトラスの組織カテゴリー'} onClick={()=>setMode1Color(key)}>{name}</button>)}
+        </div></div>
+        <div className="m1-status"><label><input type="checkbox" checked={mode1Hover} onChange={e=>setMode1Hover(e.target.checked)} /> ホバーで名称</label>
+        {mode1CutStatus==='loading'&&<span role="status">断面データ準備中…</span>}
+        {mode1CutStatus&&mode1CutStatus!=='loading'&&mode1CutStatus!=='ready'&&<span role="alert">{mode1CutStatus}</span>}</div>
+      </aside>}
+      {atlasMode==='pathways'&&(
+        <section className="atlas-m2-slice" aria-label="水平断面">
+          <header className="atlas-m2-slice-head">
+            <div><strong>{axialIsSpinal?(chosenMode2Level?.lower?'脊髄横断面（模式）':'頸髄横断面'):axialJunction?'延髄尾側の水平断面':(axialRegion?.ja||'大脳')+'の水平断面'}</strong>
+              <span title={useMode2Stem?'左の3Dモデルと同じ高さを切断した拡大図です。':chosenMode2Level?.basis}>{useMode2Stem&&chosenMode2Level?.id==='mode2-medulla-cerebellum'?'延髄錐体の高さ':chosenMode2Level?.label||'断面データ準備中'}{!axialIsSpinal&&!axialJunction&&!useMode2Stem&&Number.isFinite(chosenMode2Level?.referenceZ)?`（MNI z = ${chosenMode2Level.referenceZ} mm）`:''}</span></div>
+            <nav className="atlas-m2-jump" aria-label="部位に移動">
+              {[['手領域例','m1-hand','M1手領域の例'],['放線冠','corona'],['内包','thalamic'],['中脳','mode2-midbrain-study'],['橋','mode2-pons-study'],['延髄','mode2-medulla-cerebellum','延髄'],['頸髄','cord-C1']].map(([name,id,full])=>{
+                const i=mode2SliceLevels.findIndex(a=>a.id===id);
+                return <button key={id} type="button" title={full||name} aria-label={full||name} disabled={i<0} aria-pressed={chosenMode2Level?.id===id}
+                  onClick={()=>{goMode2Level(i);if(mode2SliceLevels[i]?.lower)sceneRef.current?.inspectMode2Lower?.(mode2SliceLevels[i]);}}>{name}</button>;
+              })}
+            </nav>
+            <a className="atlas-m2-compare-action atlas-m2-compare-single" href="./mode2-focus-sections.html">伝導路の走行の詳細を比較する</a>
+          </header>
+          {showAxial ? <>
+          <div className="atlas-m2-study">
+            <nav className="atlas-m2-heightbar" aria-label="断面の高さ">
+              <label htmlFor="axial-level-mode2">断面の高さ</label>
+              <button type="button" aria-label="上の断面" title="上の断面" disabled={!mode2SliceLevels.length||closestMode2Level===0}
+                onClick={()=>goMode2Level(closestMode2Level-1)}>▲</button>
+              <input id="axial-level-mode2" type="range" min="0" max={Math.max(1,mode2SliceLevels.length-1)}
+                aria-label="断面の高さ" aria-orientation="vertical" aria-valuetext={chosenMode2Level?.label||'準備中'}
+                disabled={!mode2SliceLevels.length} value={closestMode2Level}
+                onKeyDown={e=>{
+                  if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+                    e.preventDefault();goMode2Level(closestMode2Level+(e.key==='ArrowUp'?-1:1));
+                  }
+                }}
+                onChange={e=>goMode2Level(Number(e.currentTarget.value))}/>
+              <button type="button" aria-label="下の断面" title="下の断面" disabled={!mode2SliceLevels.length||closestMode2Level>=mode2SliceLevels.length-1}
+                onClick={()=>goMode2Level(closestMode2Level+1)}>▼</button>
+              <output htmlFor="axial-level-mode2">{mode2SliceLevels.length?(closestMode2Level+1)+' / '+mode2SliceLevels.length:'—'}</output>
+            </nav>
+          <div className="atlas-m2-image">
+            <canvas ref={axialCanvasRef} aria-label="水平断面。A：前、P：後、R：被検者の右、L：被検者の左。ホイールで高さを変更"
               onMouseMove={e=>{
                 const hit=sceneRef.current?.getAxialHit?.(e);
-                setAxialHover(prev=>(prev?.ja===hit?.ja && prev?.en===hit?.en)?prev:hit);
+                setAxialHover(prev=>(prev?.ja===hit?.ja && prev?.en===hit?.en && prev?.subtitle===hit?.subtitle)?prev:hit);
               }}
               onMouseLeave={()=>setAxialHover(null)}
               onClick={e=>{
-                const hit=sceneRef.current?.getAxialHit?.(e);
-                if(axialIsSpinal)setAxialSelectedStructure(hit||null);
-              }}
-              style={{display:'block' ,width:'calc(100% - 47px)',cursor:'crosshair',
-              aspectRatio:'1 / 1',maxHeight:mobile?194:307,
-              background:'#121c2b',borderRadius:8,
-              border:'1px solid rgba(165,191,214,.16)'}} />
-            <div style={{width:37,display:'flex',flexDirection:'column',alignItems:'center',
-              justifyContent:'space-between',gap:3}}>
-              <span style={{fontSize:10,color:'#c4e3ef'}}>上</span>
-              {atlasMode==='pathways' && mode2SliceLevels.length>0 ? (
-                <input id="axial-level-mode2" type="range" min="0" max={mode2SliceLevels.length-1}
-                  aria-label="Mode 2の代表横断面を選択"
-                  value={mode2SliceLevels.length-1-closestMode2Level}
-                  onChange={e=>goMode2Level(mode2SliceLevels.length-1-Number(e.target.value))}
-                  style={{writingMode:'vertical-lr',direction:'rtl',
-                    height:mobile?154:255,width:24,accentColor:'#2bd7e6',
-                    cursor:'pointer',touchAction:'none',flex:1,minHeight:110}} />
-              ) : (
-                <input id="axial-level-mode1" type="range" min="0" max="100"
-                  aria-label="水平断の高さを上下に動かす" value={axialPercent}
-                  onChange={e=>setAxialPercent(Number(e.target.value))}
-                  style={{writingMode:'vertical-lr',direction:'rtl',
-                    height:mobile?154:255,width:24,accentColor:'#2bd7e6',
-                    cursor:'pointer',touchAction:'none',flex:1,minHeight:110}} />
-              )}
-              <span style={{fontSize:10,color:'#c4e3ef'}}>下</span>
+                const hit=sceneRef.current?.getAxialHit?.(e)||null;
+                if(hit?.routeId&&inspectDrawnRoute(hit.routeId))return;
+                if(hit){setPickedRoute(null);setTractNotesOpen(false);if(sectionDetailsRef.current)sectionDetailsRef.current.open=true;}
+                setAxialSelectedStructure(hit);
+              }} />
+            <span className="atlas-m2-loading" aria-hidden="true">断面を読み込み中</span>
+          </div>
+          </div>
+          <div className="atlas-m2-slice-caption" aria-label="断面上の組織名">
+            <div className="atlas-m2-hover">
+              <i style={{background:currentSliceInfo?.color||'transparent'}} aria-hidden="true" />
+              <div><b>{currentSliceInfo?.ja||'カーソルを合わせると名称を表示'}</b>
+                <small>{currentSliceInfo?.subtitle||currentSliceInfo?.en||(mode2Panel==='territory'?'色の上で動脈名、深部核の上で主な枝を表示':mode2Panel==='lesion'?'病変・組織の上で名称を確認':'部位・色点をクリックして解説を表示')}</small></div>
             </div>
           </div>
-          <div aria-live="polite" style={{minHeight:35,marginTop:6,padding:'7px 9px',
-            borderRadius:6,background:'rgba(47,69,92,.37)',display:'flex',alignItems:'flex-start',gap:8}}>
-            {axialHover ? <React.Fragment>
-              <span style={{width:9,height:9,borderRadius:4,background:axialHover.color,flexShrink:0}} />
-              <div style={{fontSize:12,fontWeight:600,lineHeight:1.35,minWidth:0}}>
-                {axialHover.ja}<small style={{display:'block',fontSize:10,opacity:.7,fontWeight:400}}>{axialHover.en}</small>
-                {axialHover.description && <span style={{display:'block',marginTop:4,fontSize:11,fontWeight:400,lineHeight:1.5}}>{axialHover.description}</span>}
-                {axialHover.clinical && <span style={{display:'block',marginTop:4,fontSize:10,fontWeight:400,lineHeight:1.5,color:'#c9e5f3'}}>臨床：{axialHover.clinical}</span>}
-              </div>
-            </React.Fragment> : <span style={{fontSize:11,opacity:.8}}>断面の組織にカーソルを合わせると名称を表示</span>}
-          </div>
-          <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',
-            margin:'9px 0 5px',fontSize:11,color:'#dce9f5'}}>
-            <label htmlFor={atlasMode==='pathways'?'axial-level-mode2':'axial-level-mode1'}>
-              {atlasMode==='pathways'?'解剖学的な高さを選択':'高さを上下に移動'}
-            </label>
-            <span style={{fontVariantNumeric:'tabular-nums'}}>
-              {atlasMode==='pathways' && chosenMode2Level
-                ? (closestMode2Level+1)+' / '+mode2SliceLevels.length : axialPercent+'%'}
-            </span>
-          </div>
-          {atlasMode==='pathways' && chosenMode2Level && <div style={{padding:'5px 8px',borderRadius:6,
-            background:'rgba(45,73,98,.4)',fontSize:11,color:'#e9f4ff',marginBottom:6}}>
-            <div style={{fontWeight:700}}>{chosenMode2Level.label}</div>
-            <div style={{fontSize:10,opacity:.7}}>{chosenMode2Level.basis}</div>
-            {chosenMode2Level.segment && <div style={{fontSize:10,color:'#d1e7fa',marginTop:3}}>
-              {chosenMode2Level.segment.includes('-')?'移行部の補間断面：実測切片ではありません。':'脊髄髄節レベル：椎体の高さとは一致しません。'}
-            </div>}
-            <div style={{display:'flex',gap:7,marginTop:6}}>
-              <button disabled={closestMode2Level===0} onClick={()=>goMode2Level(closestMode2Level-1)}
-                type="button" style={{padding:'3px 8px',borderRadius:5,background:'#203b53',
-                  color:'#e4f2ff',border:'1px solid #5b728a',cursor:'pointer'}}>上の断面</button>
-              <button disabled={closestMode2Level>=mode2SliceLevels.length-1} onClick={()=>goMode2Level(closestMode2Level+1)}
-                type="button" style={{padding:'3px 8px',borderRadius:5,background:'#203b53',
-                  color:'#e4f2ff',border:'1px solid #5b728a',cursor:'pointer'}}>下の断面</button>
-            </div>
+          {axialIsSpinal&&<div className="atlas-m2-cord-legend" aria-label="脊髄の出入り">
+            <button type="button" aria-pressed={cordRoots} onClick={()=>setCordRoots(v=>!v)}>脊髄の出入り {cordRoots?'ON':'OFF'}</button>
+            {cordRoots&&<>{cordDorsalExample&&<small style={{color:'#f5ca67'}}>破線：後根 → 後角</small>}
+              <small style={{color:'#ff8fc0'}}>実線：前角α運動ニューロン → 前根</small></>}
           </div>}
-          {axialIsSpinal ? (
-            <React.Fragment>
-              <div style={{fontSize:11,fontWeight:700,color:'#e4f1ff',marginTop:9,marginBottom:4}}>
-                白質伝導路（複数選択可）
-              </div>
-              <div style={{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:'5px 7px',fontSize:10}}>
-                {[
-                  ['lCST','外側皮質脊髄路','#0072b2'],
-                  ['aCST','前皮質脊髄路','#0072b2'],
-                  ['gracilis','薄束','#d3951d'],
-                  ['cuneatus','楔状束','#e6b44a'],
-                  ['anterolateral','前外側系','#c86b8c'],
-                  ['spinocerebellar','前脊髄小脳路','#009e73']
-                ].map(([key,label,color])=><label key={key} style={{display:'flex',alignItems:'center',gap:5,cursor:'pointer'}}>
-                  <input type="checkbox" checked={!!spinalTractLayers[key]} onChange={e=>setSpinalTractLayers(prev=>({...prev,[key]:e.target.checked}))}
-                    style={{accentColor:color,margin:0}} />
-                  <span style={{color:'#dbeaf4'}}>{label}</span>
-                </label>)}
-              </div>
-              <div style={{fontSize:10,color:'#b9cde1',marginTop:8,lineHeight:1.45}}>
-                <strong style={{color:'#f5faff'}}>色面＝伝導路が占める領域／白縁の水色小円＝3Dで選択した皮質脊髄路の代表線維1本の切断位置。</strong>
-                スライスに応じて小円の位置が変化します。3D・PAM50の厳密な座標登録は未完了のため、領域内への対応づけは模式的です。
-                灰白質：前角・後角・中間部 ／ 白質：前索・側索・後索。クリックで機能と臨床的意義を表示します。
-              </div>
-              {atlasMode==='pathways' && (
-                <div style={{marginTop:9,padding:'8px 9px',border:'1px solid rgba(167,199,225,.33)',borderRadius:8,
-                  background:'rgba(23,41,61,.64)',fontSize:11}}>
-                  <div style={{fontWeight:700,color:'#f0f6fd',marginBottom:5}}>T1：皮質脊髄路 → α運動ニューロン → 末梢運動神経</div>
-                  <div style={{fontSize:10,color:'#cce3f4',marginBottom:6,lineHeight:1.5}}>
-                    手指の巧緻運動に関連する<strong>直接皮質運動ニューロン結合</strong>の模式例です。
-                    水色のCST側枝が前角のピンク色のα運動ニューロンに直接シナプスし、
-                    α運動ニューロンの軸索は前根・末梢神経を経て神経筋接合部へ至ります。
-                  </div>
-                  {!selectedTracts.includes('Corticospinal tract') &&
-                    <div style={{fontSize:10,color:'#f2c9a4',marginTop:6}}>伝導路一覧で皮質脊髄路を選択すると、T1の直接結合が表示されます。</div>}
-                  {selectedTracts.includes('Corticospinal tract') && (
-                    <div style={{marginTop:6,lineHeight:1.5}}>
-                      <div><span style={{color:'#23d5e3'}}>●</span> CST側枝　
-                        <span style={{color:'#ed70b1'}}>●</span> α運動ニューロン・末梢軸索　
-                        <span style={{color:'#ffe37b'}}>●</span> シナプス／神経筋接合部</div>
-                      <div style={{fontSize:10,opacity:.8,marginTop:4}}>
-                        T1断面のみの例示。細胞・末梢神経・筋線維は教育用模式図で、筋までの距離は縮尺外です。
-                        この直接結合は全皮質脊髄線維に普遍的ではありません。
-                      </div>
-                      {String(chosenMode2Level?.label||'').includes('T1') ? (
-                        <div style={{marginTop:7}}>
-                          <div style={{fontSize:10,color:'#dceaf6',marginBottom:3}}>選択したCST・前角・前根・末梢運動神経（拡大）</div>
-                          <canvas ref={c8MagnifierRef} width={320} height={220}
-                            style={{width:'100%',maxWidth:320,height:'auto',display:'block',borderRadius:6,
-                              background:'#142032',border:'1px solid #506a84'}} />
-                        </div>
-                      ) : (
-                        <button type="button" onClick={()=>{
-                            const i=mode2SliceLevels.findIndex(a=>String(a.label||'').includes('T1'));
-                            if(i>=0)goMode2Level(i);
-                          }} style={{marginTop:5,padding:'4px 9px',background:'#294a65',color:'#eaf5ff',
-                            border:'1px solid #738ea7',borderRadius:5,cursor:'pointer'}}>
-                          最下端T1へ移動
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+          {axialIsSpinal&&cordLegend.length>0&&<div className="atlas-m2-cord-legend" aria-label="この断面の伝導路">
+            {cordLegend.map(q=><button key={q.routeId} type="button" title={q.en}
+              onMouseEnter={()=>setAxialHover(q)} onMouseLeave={()=>setAxialHover(null)}
+              onFocus={()=>setAxialHover(q)} onBlur={()=>setAxialHover(null)}
+              onClick={()=>inspectDrawnRoute(q.routeId)}><span style={{backgroundColor:q.color}}>{q.number}</span>{q.ja}</button>)}
+          </div>}
+          <div className="atlas-m2-slice-orientation">
+            <span>{cstHere?<><i className="atlas-m2-plic-chip" style={{background:cstHere.kind&&cstHere.kind!=='m1-hand'?'transparent':'#13baff'}} /> {cstHere.region?`${cstSideHere}CST・${cstRegionName(cstHere)}（代表位置）`:cstHere.kind==='m1-hand'?`${cstSideHere}M1・手領域（代表起始）`:cstHere.kind?`${cstSideHere}CST・手領域への接続（模式）`:`${cstSideHere}CST・${cstLeftHere&&cstRightHere&&((cstLeftHere.reg??0)!==(cstRightHere.reg===19?20:cstRightHere.reg===25?26:0))?'白質':[25,26].includes(cstHere.reg)?'上放線冠':[19,20].includes(cstHere.reg)?'内包後脚':'白質'}（代表位置）`}</>:mode2Panel==='territory'&&!axialIsSpinal?'深部核：穿通枝':''}</span>
+            <span>{axialIsSpinal?(chosenMode2Level?.lower?'教科書に基づく模式断面':chosenMode2Level?.segment?.includes('-')?'PAM50代表断面間の補間':'PAM50代表髄節の断面')+' · 3Dと高さが連動':axialJunction?'頸髄と同じ表示倍率・画角':useMode2Stem?'色点＝3Dと同じ高さの模式位置':mode2Panel==='territory'?(territoryOpacity===0?'不透明度 0%':!selectedTerritories.length?'血管支配は非表示':axialTerritories?'この高さ：'+axialTerritories:'この高さに表示領域なし'):mode2Panel==='lesion'?'左側の病変と同じ高さを表示':'色点＝伝導路の代表位置 · ICBM／CerebrA'}</span>
+          </div>
+          <details className="atlas-m2-details" ref={sectionDetailsRef}>
+             <summary onClick={()=>{if(!sectionDetailsRef.current?.open)setTractNotesOpen(false);}}>{axialSelectedStructure?'部位の解説：'+axialSelectedStructure.ja:axialIsSpinal?'脊髄の解剖・伝導路を確認':useMode2Stem?'モデル断面の見方':'凡例と断面の見方'}</summary>
+             <div className="atlas-m2-details-body">
+          {axialIsSpinal&&<div className="atlas-m2-cord-study" aria-label="脊髄の解剖を選ぶ">
+            {[
+              ['灰白質',['ventralHorn','dorsalHorn','intermediate','grayCommissure']],
+              ['白質',['ventralFuniculus','lateralFuniculus','dorsalFuniculus']],
+              ['目印',['anteriorFissure','posteriorSulcus','centralCanal']],
+            ].map(([category,items])=><div className="atlas-m2-cord-row" key={category}>
+              <b>{category}</b>
+              {items.map(key=>{const region=window.SpineAtlasSection?.getRegionInfo?.(key);
+                return region&&<button key={key} type="button" title={region.en}
+                  aria-pressed={axialSelectedStructure?.region===key}
+                  onClick={()=>setAxialSelectedStructure(old=>old?.region===key?null:region)}>{region.ja}</button>;
+              })}
+            </div>)}
+          </div>}
+
               {axialSelectedStructure && (
                 <div style={{padding:'9px 10px',background:'rgba(34,55,78,.78)',border:'1px solid #526e88',borderRadius:8,marginTop:7}}>
                   <div style={{display:'flex',justifyContent:'space-between',alignItems:'start',gap:6}}>
@@ -1012,114 +1442,213 @@ function App() {
                       style={{background:'transparent',color:'#d6e5f2',border:0,cursor:'pointer'}}>×</button>
                   </div>
                   <div style={{fontSize:11,lineHeight:1.5,marginTop:6}}>{axialSelectedStructure.description}</div>
-                  {axialSelectedStructure.clinical&&<div style={{fontSize:10,lineHeight:1.5,color:'#d9e8f1',marginTop:4}}>臨床：{axialSelectedStructure.clinical}</div>}
+                  {axialSelectedStructure.clinical&&<div style={{fontSize:10,lineHeight:1.5,color:'#d9e8f1',marginTop:4}}>学習のポイント：{axialSelectedStructure.clinical}</div>}
+                </div>
+              )}
+
+          {axialSelectedStructure ? null : useMode2Stem ? (
+            <div className="atlas-m2-source-note">
+              <p>伝導路の色は3Dと共通です。色点は、選択中の教育用3D経路と同じ高さの切り口。通らない高さには表示しません。</p>
+              <p>束の境界や個人の線維位置は示しません。上下に離れた中継部は別のニューロンとして表示します。</p>
+            </div>
+          ) : chosenMode2Level?.lower ? (
+            <div className="atlas-m2-source-note"><p>胸髄・腰仙髄は教育用の模式断面です。前正中裂・後正中溝・灰白質・中心管を背景に、左の3D経路と同じ高さの交点を表示します。縦方向の長さは圧縮しており、椎体高とは別です。</p></div>
+          ) : axialIsSpinal ? (
+            <React.Fragment>
+              <div style={{fontSize:11,fontWeight:700,color:'#e4f1ff',marginTop:9,marginBottom:4}}>
+                白質伝導路（複数選択可）
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:'5px 7px',fontSize:10}}>
+                {[
+                  ['lCST','外側皮質脊髄路','#13BAFF'],
+                  ['aCST','前皮質脊髄路','#90E1ED'],
+                  ['gracilis','薄束','#A886FF'],
+                  ['cuneatus','楔状束','#A886FF'],
+                  ['anterolateral','前外側系','#c86b8c'],
+                  ['spinocerebellar','前脊髄小脳路','#E9B960']
+                ].map(([key,label,color])=><label key={key} style={{display:'flex',alignItems:'center',gap:5,cursor:'pointer'}}>
+                  <input type="checkbox" checked={!!spinalTractLayers[key]} onChange={e=>setSpinalTractLayers(prev=>({...prev,[key]:e.target.checked}))}
+                    style={{accentColor:color,margin:0}} />
+                  <span style={{color:'#dbeaf4'}}>{label}</span>
+                </label>)}
+              </div>
+              <div style={{fontSize:10,color:'#b9cde1',marginTop:8,lineHeight:1.45}}>
+                <strong style={{color:'#f5faff'}}>色面＝参考領域 ／ 斜線＝選択した参考領域の重なり ／ 白縁の水色小円＝皮質脊髄路の模式的な通過位置。</strong>
+                スライスに応じて小円の位置が変化します。3D・PAM50の厳密な座標登録は未完了のため、領域内への対応づけは模式的です。
+                灰白質：前角・後角・中間部 ／ 白質：前索・側索・後索。クリックで機能と臨床的意義を表示します。
+              </div>
+              {chosenMode2Level?.segment==='T1'&&mode2Panel==='routes'&&selectedTracts.includes('Corticospinal tract')&&<button type="button" className="atlas-m2-crossing-link" aria-pressed={t1CircuitVisible} onClick={()=>setShowT1Circuit(v=>!v)}>T1の学習用模式図 {t1CircuitVisible?'を閉じる':'を見る'}</button>}
+              {t1CircuitVisible && (
+                <div style={{marginTop:9,padding:'8px 9px',border:'1px solid rgba(167,199,225,.33)',borderRadius:8,
+                  background:'rgba(23,41,61,.64)',fontSize:11}}>
+                  <div style={{fontWeight:700,color:'#f0f6fd',marginBottom:5}}>T1：皮質脊髄路 → α運動ニューロン → 末梢運動神経</div>
+                  <div style={{fontSize:10,color:'#cce3f4',marginBottom:6,lineHeight:1.5}}>
+                    手指の巧緻運動に関連する<strong>直接皮質運動ニューロン結合</strong>の模式例です。
+                    水色のCST側枝が前角のピンク色のα運動ニューロンに直接シナプスし、
+                    α運動ニューロンの軸索は前根・末梢神経を経て神経筋接合部へ至ります。
+                  </div>
+                  {selectedTracts.includes('Corticospinal tract') && (
+                    <div style={{marginTop:6,lineHeight:1.5}}>
+                      <div><span style={{color:'#13BAFF'}}>●</span> CST側枝　
+                        <span style={{color:'#ed70b1'}}>●</span> α運動ニューロン・末梢軸索　
+                        <span style={{color:'#ffe37b'}}>●</span> シナプス／神経筋接合部</div>
+                      <div style={{fontSize:10,opacity:.8,marginTop:4}}>
+                        T1断面で示しています。筋までの距離は縮尺外です。
+                        この直接結合は全皮質脊髄線維に普遍的ではありません。
+                      </div>
+                      {chosenMode2Level?.segment==='T1' ? (
+                        <div style={{marginTop:7}}>
+                          <div style={{fontSize:10,color:'#dceaf6',marginBottom:3}}>選択したCST・前角・前根・末梢運動神経（拡大）</div>
+                          <canvas ref={c8MagnifierRef} width={320} height={220}
+                            style={{width:'100%',maxWidth:320,height:'auto',display:'block',borderRadius:6,
+                              background:'#142032',border:'1px solid #506a84'}} />
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               )}
               <div style={{fontSize:10,lineHeight:1.5,color:'#b8c6d7',marginTop:8}}>
-                PAM50の確率マップを基に作成したC1〜T1の代表髄節図です。細い境界や中心管は教育用に整理しています。
+                外形は延髄と続く3Dモデル。内部はPAM50の確率マップに基づくC1〜T1の参考区画で、外形に合わせて描いています。細い境界や中心管は教育用の表現です。
                 髄節と椎体高位は異なり、現在の3D外観との厳密な空間登録は未完了です。
               </div>
             </React.Fragment>
           ) : (
             <React.Fragment>
-              <div style={{display:'flex',gap:7,flexWrap:'wrap',fontSize:10,color:'#b9cce0',marginTop:4}}>
-                <span><span style={{color:'#a6b9cf'}}>●</span> 皮質</span>
-                <span><span style={{color:'#e0e7ef'}}>●</span> 白質</span>
-                <span><span style={{color:'#ed7d66'}}>●</span> 被殻</span>
-                <span><span style={{color:'#e9bc50'}}>●</span> 尾状核</span>
-                <span><span style={{color:'#39b8a0'}}>●</span> 視床</span>
-                <span><span style={{color:'#245f91'}}>●</span> 脳室</span>
-                <span><span style={{color:'#a67acb'}}>●</span> 淡蒼球</span>
-                <span><span style={{color:'#ffffff'}}>◎</span> 選択中の伝導路</span>
+              {axialJunction&&<p>延髄尾側から頸髄へ、主図も拡大図もそれぞれ同じ倍率で3Dモデルの外形を追います。頸髄の内部区画はPAM50の参考図であり、個人の実測線維ではありません。</p>}
+              {!axialJunction&&axialRegion?.id==='medulla'&&<p className="atlas-m2-ref-note">小脳が見えなくなる高さから、主断面を残して同じ高さの拡大断面を自動で表示します。黄緑はモデルの脳神経、淡い紫は独立した神経核、青は選択した皮質脊髄路です。舌咽神経（IX）は元モデルにないので描いていません。脳幹内の神経線維は、見えている根の切り口から推定してつないでいません。</p>}
+              <div className="atlas-m2-ref-key">
+                {[1,2,7,8,9,10,4,5,6,11,3,17,18].map(i=>{
+                  const term=window.Mode2Reference?.labels?.[i];
+                  return term?<span key={i}><i style={{background:term[2]}} />{i===11?'脳室（側・第三・第四）':i===3?'脳脊髄液（脳室ラベル外）':i===17?'マスク内：判別保留':i===18?'マスク外：内容未分類':term[0]}</span>:null;
+                })}
               </div>
-              <div style={{fontSize:10,lineHeight:1.45,opacity:.68,marginTop:7}}>
-                {atlasMode==='pathways' ? '脳断面は既存3Dメッシュ由来です。輪郭のみ表示上平滑化。伝導路は実際の3Dメッシュ交点または模式的補完線の交点であり、MRIの確率分布ではありません。' : '元の3Dモデルから事前生成した教育用模式断面です。CT/MRIや厳密な組織分割ではありません。'}
-              </div>
+              <p className="atlas-m2-ref-note">灰白質・白質・脳脊髄液・脳室を区別。断面内に囲まれて見える参照マスク外の空隙は、内容を決めつけず青灰色で示します。3Dとは解剖学的ランドマークで高さを照合。別の標本なので輪郭や座標は一致しません。</p>
+              <p className="atlas-m2-ref-note">伝導路をONにすると、主断面に3Dと同じ色の点が出ます。点は各高さのランドマークに合わせた代表位置です。MRIと3Dは別標本なので、MRIの点は3Dの直接投影や線維束の実測境界ではありません。</p>
             </React.Fragment>
           )}
+             </div>
+          </details>
+          <div className="atlas-m2-education">
+            <button type="button" className="atlas-m2-education-toggle" aria-expanded={tractNotesOpen} aria-controls="m2-tract-education"
+              disabled={!tractArticle||!tractHeading}
+              onClick={()=>setTractNotesOpen(!tractNotesOpen)}><span>伝導路の解説</span>
+              <strong style={{'--tract-notes-color':tractHeading?.color||'#89c4ee'}}>{tractHeading?.ja||'伝導路を選択'}</strong></button>
+            {tractNotesOpen&&tractArticle&&tractHeading&&<section id="m2-tract-education" className="atlas-m2-education-pop" aria-label="伝導路の解説"
+              onKeyDown={e=>{if(e.key==='Escape')setTractNotesOpen(false);}}>
+              <header><h3>{tractHeading.ja}</h3><button type="button" aria-label="伝導路解説を閉じる" onClick={()=>setTractNotesOpen(false)}>×</button></header>
+              <div ref={tractNotesBody} className="atlas-m2-education-body">
+              <div className="m1-details atlas-m2-learning-details" aria-label="構造の解説">
+                <section aria-label="神経解剖"><h3>神経解剖</h3><p>{tractArticle.course}</p></section>
+                <section aria-label="機能解剖"><h3>機能解剖</h3><p>{tractArticle.function}</p></section>
+                <section aria-label="臨床的意義"><h3>臨床的意義</h3><p>{tractArticle.clinical}</p></section>
+              </div>
+              <div className="atlas-m2-evidence-note"><h3>この図で確認できる範囲</h3><p>{tractArticle.caution}</p>
+              {['Corticospinal tract','Uncrossed lateral corticospinal component','Anterior corticospinal tract'].includes(tractHeading.id)&&
+                <div className="atlas-m2-cst-compare" aria-label="延髄での交叉と脊髄での位置の比較">
+                  <b>見分け方：延髄での交叉 × 脊髄で通る索</b>
+                  <span>外側・主成分：交叉する → 対側の側索</span>
+                  <span>外側・非交叉成分：交叉しない → 同側の側索（ヒトで推定）</span>
+                  <span>前皮質脊髄路：延髄では交叉しない → 同側の前索（一部は脊髄内で交叉）</span>
+                  <p>{tractArticle.comparison}</p>
+                </div>}
+              {!window.Mode2MainRouteIds.includes(tractHeading.id)&&<p><b>表示</b> ONで確認済みの区間や参考位置を表示します。{tractHeading.displayCaution||'起点から終点までを再現しているわけではありません。'}</p>}
+              {tractHeading.spatialStatus==='notes-only'&&<p><b>表示</b> {studyDiagram?'走行の模式図を参照。':'アトラスには未描画。'}{tractHeading.displayCaution||'現行モデルで位置を確認できていません。'}</p>}
+              {tractHeading.id==='Corticospinal tract'&&<p><b>3Dの色</b> 経路は高さにかかわらず青です。3D全体は代表経路で、手領域との接続・橋での分散・交叉には模式区間を含みます。動く白い光は伝導方向の目印です。右側は幾何を照合した対称モデルの模式経路です。</p>}
+              {tractHeading.id==='Corticospinal tract'&&<p><b>見比べる</b> M1手領域 → 放線冠 → 内包後脚 → 脳幹腹側 → 延髄錐体と追い、尾側延髄での交叉は模式図で確認します。頸髄では脊髄側索を下ります。T1では「脊髄の解剖・伝導路を確認」から、前角のα運動ニューロンに直接終止する一例を重ねられます。</p>}
+              </div>
+              {studyDiagram&&<details ref={tractDiagramRef} className="atlas-m2-teaching-diagram">
+                <summary>走行模式図（アトラスとは別）</summary>
+                <div dangerouslySetInnerHTML={{__html:studyDiagram.svg}} />
+                <p>{studyDiagram.detail}</p>
+              </details>}
+
+              </div>
+            </section>}
+          </div>
+          </> : <button type="button" onClick={()=>setShowAxial(true)}>水平断面を表示</button>}
         </section>
-      ) : atlasMode!=='imaging' ? (
-        <button type="button" onClick={()=>setShowAxial(true)}
-          style={{position:'absolute',zIndex:10,right:18,top:118,borderRadius:9,
-                  background:'rgba(14,22,35,.92)',color:'#e0f0fc',
-                  border:'1px solid rgba(176,205,235,.4)',padding:'9px 14px',cursor:'pointer'}}>
-          水平断面を表示
-        </button>
-      ) : null}
+      )}
+
+      </div>
 
       {/* corner toolbar: save poster · credits · shuffle palette · subsystem key */}
-      {atlasMode!=='imaging' && <Legend groups={groups} layerOn={layerOn} onPoster={savePoster} posterBusy={posterBusy} onCopyLink={copyShareLink} onZoom={zoom} mobile={mobile}
+      {atlasMode!=='imaging' && atlasMode!=='pathways' && <Legend groups={groups} layerOn={layerOn} onPoster={savePoster} posterBusy={posterBusy} onCopyLink={copyShareLink} onZoom={zoom} mobile={mobile} compact={atlasMode==='anatomy'}
         autorotate={t.autorotate && !rotationPaused} onToggleSpin={() => { if (rotationPaused) { setRotationPaused(false); setTweak('autorotate', true); } else setTweak('autorotate', !t.autorotate); }}
         vrSupported={vrSupported} vrActive={vrActive} onEnterVR={enterVR} onExitVR={exitVR} />}
 
-      {hint && consent && !mobile && (
+      {hint && consent && !mobile && atlasMode!=='pathways' && (
         <div className="pop" style={{ position: 'absolute', bottom: 18, left: '50%', transform: 'translateX(-50%)', zIndex: 12,
           display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 99,
           background: 'rgba(8,11,18,0.55)', color: 'var(--on-stage)', fontSize: 12.5, fontWeight: 500, backdropFilter: 'blur(8px)',
           border: '1px solid rgba(255,255,255,0.08)' }}>
           <Icon name="crosshair" size={14} style={{ color: 'var(--on-stage-soft)' }} />
-          Drag to rotate · scroll to zoom · click a structure to inspect
+          ドラッグで回転・スクロールで拡大縮小・クリックで解説
         </div>
       )}
 
       <ControlPanel
-        mode={mode} setMode={switchMode} atlasMode={atlasMode} onAtlasMode={setAtlasMode}
-        mode3Mod={mode3Mod} onMode3Mod={setMode3Mod} mode3CTWindow={mode3CTWindow} onMode3CTWindow={setMode3CTWindow} mode3Guide={mode3Guide} onMode3Guide={setMode3Guide} mode3Position={mode3Position} onMode3Position={setMode3Position} mode3Meta={mode3Meta} onMode3Fit={()=>setMode3Fit(v=>v+1)}
+        mode={mode} setMode={switchMode} atlasMode={atlasMode} onAtlasMode={changeAtlasMode}
+        mode3Mod={mode3Mod} onMode3Mod={setMode3Mod} mode3CTWindow={mode3CTWindow} onMode3CTWindow={setMode3CTWindow} mode3Guide={mode3Guide} onMode3Guide={setMode3Guide} mode3Position={mode3Position} onMode3Position={setMode3Position} mode3Meta={mode3Meta} onMode3Fit={fitMode3Images} onMode3Reset={resetMode3}
         mode3LesionEnabled={mode3LesionEnabled} onMode3LesionEnabled={setMode3LesionEnabled} mode3LesionKind={mode3LesionKind} onMode3LesionKind={setMode3LesionKind} mode3LesionRegion={mode3LesionRegion} onMode3LesionRegion={setMode3LesionRegion} mode3LesionTime={mode3LesionTime} onMode3LesionTime={setMode3LesionTime} mode3LesionView={mode3LesionView} onMode3LesionView={setMode3LesionView}
         activeSystem={activeSystem} onStartSystem={startSystem}
         completedSet={completed} onOpenLesson={openLesson}
         totalCount={nodes.length}
-        groups={groups} layerOn={layerOn} expanded={expanded}
-        onToggleLayer={toggleLayer} onExpand={onExpand}
+        groups={atlasMode==='anatomy'?mode1Groups:groups} layerOn={layerOn} expanded={expanded} nodeDisplay={mode1NodeDisplay}
+        onToggleLayer={toggleLayer} onExpand={onExpand} onPulseBranch={pulseMode1Branch}
         onSelect={selectNode} onFocus={focusNode} onFocusCat={focusCat}
         selectedId={selectedId}
-        search={search} setSearch={(v) => { setSearch(v); setActivePreset(null); }} matchedIds={matchedIds} matchCount={matchedIds.size}
+        search={search} setSearch={(v) => { setSearch(v); if(atlasMode!=='anatomy')setActivePreset(null); }} matchedIds={matchedIds} matchCount={matchedIds.size}
         searchSide={searchSide} setSearchSide={setSearchSide}
-        hemisphere={hemisphere} setHemisphere={(v) => { setHemisphere(v); }}
-        cortexOpacity={cortexOpacity} setCortexOpacity={(v) => { setCortexOpacity(v); if (activePreset !== 'pathways') setActivePreset(null); }}
+        hemisphere={hemisphere} setHemisphere={setHemisphere}
+        mode1Hemis={mode1Hemis} onCycleMode1Hemi={cycleMode1Hemi}
+        fadeOpacity={mode1FadeOpacity} setFadeOpacity={(v)=>{sceneRef.current?.mode1Motion?.();setMode1FadeOpacity(v);}}
+        cortexOpacity={cortexOpacity} setCortexOpacity={(v) => { setCortexOpacity(v); if(atlasMode!=='anatomy'&&activePreset!=='pathways')setActivePreset(null); }}
+        mode1Spin={mode1Spin} onMode1Spin={setMode1Spin} onMode1Copy={copyShareLink} onMode1Poster={savePoster} mode1PosterBusy={posterBusy}
         presets={PRESETS} activePreset={activePreset} onPreset={(id) => applyPreset(PRESETS.find(p => p.id === id))}
         contextVisibility={contextVisibility}
         onContextVisibility={setContextPart}
         territories={window.Mode2Territories.TERRITORIES} selectedTerritories={selectedTerritories}
         territoryOpacity={territoryOpacity} onTerritoryOpacity={setTerritoryOpacity}
+        territorySide={territorySide} onTerritorySide={setTerritorySide}
         showSelectedArteries={showSelectedArteries} onToggleSelectedArteries={()=>setShowSelectedArteries(v=>!v)}
-        lesionCases={window.Mode2Lesions.CASES} selectedLesion={selectedLesion} lesionSide={lesionSide}
-        mode2Panel={mode2Panel} onMode2PanelChange={setMode2Panel}
+        lesionCases={window.Mode2Lesions.CASES} selectedLesion={selectedLesion}
+        mode2Panel={mode2Panel} onMode2PanelChange={setMode2Panel} onMode2Reset={resetMode2} mode2Disclosures={mode2Disclosures} onMode2Disclosure={onMode2Disclosure}
+        mode2STTVariant={mode2STTVariant} onMode2STTVariant={setMode2STTVariant}
+        onMode2PathwayCompare={()=>{const i=mode2SliceLevels.findIndex(x=>x.id==='mode2-pons-study');if(i>=0)goMode2Level(i);}}
+        mode2SelectedCard={atlasMode==='pathways'?selectionCard:null}
+        onMode2ContextAll={setMode2ContextAll}
+        mode2ContextParts={mode2ContextParts} onCycleMode2ContextPart={cycleMode2ContextPart}
+        mode2FadeOpacity={mode2FadeOpacity} onMode2FadeOpacity={setMode2FadeOpacity}
+        mode2ContextHemis={mode2ContextHemis} onCycleMode2ContextHemi={cycleMode2ContextHemi}
         lesionShowTerritories={lesionShowTerritories} onToggleLesionTerritories={()=>setLesionShowTerritories(v=>!v)}
-        onSelectLesion={setSelectedLesion} onLesionSide={setLesionSide}
-        onSetTracts={(arr)=>setSelectedTracts(old=>[...new Set([...old,...arr])])}
+        onSelectLesion={selectMode2Lesion}
+        onSetTracts={(arr)=>setSelectedTracts(old=>[...new Set([...old,...arr.filter(id=>window.Mode2MainRouteIds.includes(id))])])}
         onToggleTerritory={(id)=>setSelectedTerritories(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id])}
-        onToggleRelatedTerritory={(id)=>{
-          setSelectedTerritories(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
-          setLesionShowTerritories(true);
-        }}
+        onToggleRelatedTerritory={()=>setLesionShowTerritories(true)}
         onClearTerritories={()=>setSelectedTerritories([])}
-        showPathwayLandmarks={showPathwayLandmarks}
-        onTogglePathwayLandmarks={(on)=>setShowPathwayLandmarks(!!on)}
+        pathwayLabelMode={pathwayLabelMode} onTogglePathwayLabels={setPathwayLabelMode}
         pathways={window.Mode2Pathways.PATHWAYS} selectedTracts={selectedTracts}
-        onInspectT1={()=>{
-          setMode2Panel('routes');setShowAxial(true);
-          setSelectedTracts(prev=>prev.includes('Corticospinal tract')?prev:[...prev,'Corticospinal tract']);
-          const levels=sceneRef.current?.getMode2SectionLevels?.()||[];
-          const index=levels.findIndex(x=>x.segment==='T1');
-          if(index>=0)goMode2Level(index);
+        onInspectTract={(label,display)=>{
+          openTractDiagram.current=display==='diagram';
+          setTractNotesId(label);
+          if(tractNotesOpen&&label===tractNotesActive&&tractDiagramRef.current){tractDiagramRef.current.open=openTractDiagram.current;if(openTractDiagram.current)tractDiagramRef.current.scrollIntoView({block:'nearest'});}
+          setTractNotesOpen(true);setShowAxial(true);
         }}
-        onToggleTract={(label) => setSelectedTracts(old => old.includes(label) ? old.filter(x => x !== label) : [...old, label])}
-        onClearTracts={() => setSelectedTracts([])} onSelectAllTracts={() => setSelectedTracts(window.Mode2Pathways.PATHWAYS.map(x=>x.id))}
+        // Visibility only. Navigation and route details have separate controls.
+        onToggleTract={(label)=>setSelectedTracts(old=>
+          old.includes(label)?old.filter(x=>x!==label):[...old,label])}
+        onClearTracts={() => setSelectedTracts([])} onSelectAllTracts={() => setSelectedTracts(window.Mode2Pathways.PATHWAYS.filter(x=>x.spatialStatus!=='notes-only'&&window.Mode2MainRouteIds?.includes(x.id)).map(x=>x.id))}
         onReset={reset} onShowAll={showAll} onHideAll={hideAll}
         onIsolateMatches={isolateMatches} canIsolate={matchedIds.size > 0}
         isolated={!!isolatedIds} onClearIsolate={clearIsolate}
-        pos={pos} setPos={setPos} collapsed={collapsed} setCollapsed={setCollapsed}
+        panelRef={atlasPanelRef} collapsed={collapsed} setCollapsed={setCollapsed}
         q={q} mobile={mobile}
       />
 
       {!consent && <ConsentBanner onAccept={acceptCookies} onDecline={declineCookies} />}
 
-      <SelectionCard node={selNode} color={selNode ? PAL[selNode.category] : null}
-        catLabel={selNode ? (window.Mode1JP.categories[selNode.category] || cats[selNode.category].label) : ''} description={description} related={related}
-        rotationPaused={rotationPaused} onResumeRotation={() => { setRotationPaused(false); setTweak('autorotate', true); }}
-        onSelect={selectNode} onRelated={focusNode} onFocus={toggleFocus} onIsolate={isolateNode} onClose={() => setSelectedId(null)}
-        isolated={!!isolatedIds} focused={selNode && focusedId === selNode.id} onClearIsolate={clearIsolate} mobile={mobile} />
+      {atlasMode!=='pathways'&&selectionCard}
 
       {/* SYSTEMS narration (free stepping) */}
       {activeSystem && !lesson && (
@@ -1147,8 +1676,12 @@ function App() {
       <Toast msg={toast} />
 
       {/* hover tooltip */}
-      {hoverNode && !selNode && (
-        <div style={{ position: 'absolute', top: 16, left: '50%', transform: 'translateX(-50%)', zIndex: 14,
+      {atlasMode==='pathways'&&routeHover3D&&<div className="atlas-m2-route-tip" role="tooltip"
+        style={{left:Math.min(window.innerWidth-185,routeHover3D.x+14),top:Math.min(window.innerHeight-38,routeHover3D.y+12),borderColor:routeHover3D.color}}>
+        {routeHover3D.ja}
+      </div>}
+      {hoverNode && (atlasMode==='anatomy'?mode1Hover:!selNode) && (
+        <div role="tooltip" style={{ position: 'absolute', top: atlasMode==='anatomy'&&hover.y!=null?Math.min(window.innerHeight-40,hover.y+14):16, left:atlasMode==='anatomy'&&hover.x!=null?Math.min(window.innerWidth-175,hover.x+14):'50%', transform:atlasMode==='anatomy'&&hover.x!=null?'none':'translateX(-50%)', zIndex: 48,
           display: 'flex', alignItems: 'center', gap: 8, padding: '7px 13px', borderRadius: 99,
           background: 'rgba(8,11,18,0.6)', color: 'var(--on-stage)', fontSize: 12.5, fontWeight: 600, backdropFilter: 'blur(8px)',
           border: '1px solid rgba(255,255,255,0.08)', pointerEvents: 'none' }}>
@@ -1210,7 +1743,7 @@ function Toast({ msg }) {
 }
 
 /* stage toolbar: spin toggle, share (link / poster), palette, about (mobile: zoom + about, top-right) */
-function Legend({ groups, layerOn, onPoster, posterBusy, onCopyLink, onZoom, mobile, autorotate, onToggleSpin, vrSupported, vrActive, onEnterVR, onExitVR }) {
+function Legend({ groups, layerOn, onPoster, posterBusy, onCopyLink, onZoom, mobile, compact, autorotate, onToggleSpin, vrSupported, vrActive, onEnterVR, onExitVR }) {
   const [cred, setCred] = React.useState(false);     // credits
   const [share, setShare] = React.useState(false);   // share menu (link / poster)
   const pill = {
@@ -1261,6 +1794,7 @@ function Legend({ groups, layerOn, onPoster, posterBusy, onCopyLink, onZoom, mob
     </button>
   ) : null;
 
+  if(compact&&!mobile) return vrBtn ? <div style={{position:'absolute',right:16,bottom:16,zIndex:12}}>{vrBtn}</div> : null;
   // mobile: pinned top-right - zoom −/+ then About, with the panel opening downward
   if (mobile) {
     const zoomBtn = { width: 38, height: 38, display: 'grid', placeItems: 'center', borderRadius: 99, border: '1px solid var(--glass-edge)', color: 'var(--ink-soft)', cursor: 'pointer' };
@@ -1270,9 +1804,9 @@ function Legend({ groups, layerOn, onPoster, posterBusy, onCopyLink, onZoom, mob
           {vrBtn}
           <button onClick={() => onZoom(-1)} className="glass" style={zoomBtn} title="Zoom in"><Icon name="plus" size={16} /></button>
           <button onClick={() => onZoom(1)} className="glass" style={zoomBtn} title="Zoom out"><Icon name="minus" size={16} /></button>
-          <button onClick={() => setCred(c => !c)} className="glass" style={pill}><Icon name="info" size={14} /> About</button>
+          {!compact && <button onClick={() => setCred(c => !c)} className="glass" style={pill}><Icon name="info" size={14} /> About</button>}
         </div>
-        {cred && about}
+        {!compact && cred && about}
       </div>
     );
   }
