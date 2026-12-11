@@ -1,8 +1,9 @@
-/* Mode 2 v0.8E — representative ACUTE stroke lesion overlays (not CT/MRI, not patient data).
+/* Mode 2 — representative acute stroke teaching overlays, fixed to patient left.
  * All anchors come from the loaded GLB's own structures, and all additions live
  * ONLY in Mode 2.  Infarcts are cortical surface patches or small deep foci;
  * hemorrhages are intraparenchymal clot volumes.
- * No time progression or quantitative lesion volume is implied.
+ * Axial marks are adapted onto independent reference-MRI tissue classes;
+ * not a patient lesion, voxel registration, or quantitative inferred volume.
  */
 (function(){'use strict';
  const CASES=[
@@ -29,6 +30,106 @@
  ];
  const byId=Object.fromEntries(CASES.map(c=>[c.id,c]));
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+ // Atlas pixels are radiological: x > 127.5 is patient left. The ICBM
+ // reference grid has 1-mm in-plane sampling (see build-mode2-reference.py).
+ const SIZE=256,MID=127.5,MM=1000;
+ const colors={cortical:'#f15666',lacune:'#f05a6f',bleed:'#ab263f'};
+ const focus={
+   mca:{center:[.78,.66,.68],radii:[.36,.25,.26]},
+   aca:{center:[.18,.85,.65],radii:[.33,.21,.29]},
+   pca:{center:[.69,.57,.10],radii:[.40,.38,.29]},
+ };
+ const smooth=(a,b,x)=>{const u=clamp((x-a)/(b-a),0,1);return u*u*(3-2*u);};
+ function planeFit(labels,allowed){
+   const mask=new Uint8Array(SIZE*SIZE),points=[];
+   let x0=SIZE,x1=0,y0=SIZE,y1=0;
+   for(let y=0;y<SIZE;y++)for(let x=128;x<SIZE;x++){
+     const i=y*SIZE+x;if(!allowed(labels.ids[i],labels.wmIds?.[i],i))continue;
+     mask[i]=1;points.push([x,y]);x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1);
+   }
+   return points.length?{mask,points,x0,x1,y0,y1}:null;
+ }
+ function buildSection(id,g,atlas,sourceY,z,labels,vascular){
+   const c=byId[id];
+   if(!c||labels?.ids?.length!==SIZE*SIZE||!Number.isFinite(sourceY)||!Number.isFinite(z))return null;
+   const mask=new Uint8Array(SIZE*SIZE),f=focus[id];
+   let color,center,radii,pixels=0;
+   if(f){
+     if(!atlas?.span?.every(n=>Number.isFinite(n)&&n>0))return null;
+     const high=(sourceY-atlas.min[1])/atlas.span[1],dv=(high-f.center[1])/f.radii[1];
+     if(Math.abs(dv)>=1.04)return null;
+     color=colors.cortical;
+     // Fixed global MRI reference extents; never normalize the smaller cortex
+     // on each axial plane, which would move the lesion when scrolling.
+     const field=window.Mode2Reference?.field||{x0:53,y0:34,w:149,h:185};
+     const halfWidth=field.x0+field.w-1-MID;
+     const med=y=>1-(y-field.y0)/(field.h-1);
+     const gate=id==='mca'?(lat,ap)=>lat>.39&&ap>.37&&ap<.84:
+       id==='aca'?(lat,ap)=>lat<.47&&ap>.39:
+       (lat,ap)=>ap<.39;
+     const artery={ACA:1,MCA:2,PCA:3}[c.artery];
+     const territory=vascular?.territoryIds||vascular;
+     for(let i=128;i<mask.length;i++){
+       const x=i%SIZE,y=i>>8,lat=(x-MID)/halfWidth,ap=med(y);
+       if(x<=MID||labels.ids[i]!==1||!gate(lat,ap)||(territory?.length===mask.length&&territory[i]!==artery))continue;
+       const h=Math.hypot((lat-f.center[0])/f.radii[0],dv,(ap-f.center[2])/f.radii[2]);
+       const alpha=1-smooth(.71,1.04,h);
+       if(alpha>=.015){mask[i]=Math.round(255*.85*alpha);pixels++;}
+     }
+   }else{
+     if(!g)return null;
+     const [sx,sy,sz]=g.size,dy=(sourceY-g.center[1])/sy;
+     if(Math.abs(dy)>=1)return null;
+     const focusScale=Math.sqrt(1-dy*dy);
+     const rx=sx*MM*focusScale,ry=sz*MM*focusScale;
+     if(Math.max(rx,ry)<.5)return null;
+     radii=[rx,ry];
+     const central=c.id==='capsule';
+     const pontine=c.id==='pons_bleed';
+     const cerebellar=c.id==='cerebellum_bleed';
+     const thalamic=c.id==='thalamic_lacune'||c.id==='thalamus_bleed';
+     if(pontine&&(z< -40||z> -22))return null; // whole-brainstem label alone cannot separate pons
+     const fit=planeFit(labels,(a,b)=>central?a===2&&b===20:pontine?a===6:cerebellar?a===4||a===5:thalamic?a===7:a===8);
+     if(!fit)return null;
+     let tx,ty;
+     if(central){
+       // Reviewed posterior-limb corridor, not the centroid of all '20' islands.
+       tx=MID+21+(z-11)*.48;ty=130-(z-11)*.16;
+     }else{
+       const [fx,fz]=g.relative;
+       tx=fit.x0+(fit.x1-fit.x0)*fx;
+       ty=fit.y0+(fit.y1-fit.y0)*(1-fz);
+       if(thalamic){tx=Math.max(tx,fit.x0+(fit.x1-fit.x0)*.6);ty=Math.max(ty,fit.y0+(fit.y1-fit.y0)*.61);}
+     }
+     // Pick a nearby point in the named parenchyma, favoring at least one
+     // pixel of surrounding tissue; never pull a lesion across a hemifield
+     // or to an isolated island on the other side of its intended corridor.
+     let best=Infinity;
+     const limit=central?8:pontine?7:9;
+     for(const [x,y] of fit.points){
+       const d=(x-tx)**2+(y-ty)**2;
+       if(d>limit*limit)continue;
+       const i=y*SIZE+x;
+       const border=4-(fit.mask[i-1]+fit.mask[i+1]+fit.mask[i-SIZE]+fit.mask[i+SIZE]);
+       const score=d+border*2;
+       if(score<best){best=score;center=[x,y];}
+     }
+     if(!center)return null;
+     color=c.kind==='hemorrhagic'?colors.bleed:colors.lacune;
+     const alphaTop=c.kind==='hemorrhagic'?.93:.84;
+     const [cx,cy]=center;
+     for(let y=Math.max(0,Math.floor(cy-ry-1));y<=Math.min(255,Math.ceil(cy+ry+1));y++)for(let x=Math.max(128,Math.floor(cx-rx-1));x<=Math.min(255,Math.ceil(cx+rx+1));x++){
+       const i=y*SIZE+x;if(!fit.mask[i])continue;
+       const radial=Math.hypot((x-cx)/rx,(y-cy)/ry);
+       if(radial>1)continue;
+       mask[i]=Math.max(1,Math.round(alphaTop*255*(1-.38*smooth(.82,1,radial))));pixels++;
+     }
+   }
+   if(!pixels)return null;
+   return {id,mask,color,center,radii,pixels,description:f?
+     '左の'+c.site+'。3Dと同じ高さ・広がりの規則を別資料のMRI灰白質に対応させた模式像です。個別の血管支配境界ではありません。':
+     '左の'+c.site+'。3D病変の同じ高さでの断面径をMRI上の対応する組織に当てはめています。別資料のため画素位置は一致しません。'};
+ }
  function create(T,{gltfScene,meshById,nodes}){
   const root=new T.Group();root.name='MODE2_ONLY_ACUTE_STROKE_LESIONS';gltfScene.add(root);
   const originals=[];const materials=[];const diagnostics={ready:true,missing:[],drawn:{},anchors:{}};
@@ -104,31 +205,26 @@
    void main(){vec3 d=(vPos-uCenter)/uRadii;float r=length(d);
     float a=1.0-smoothstep(.71,1.04,r);if(a<.015)discard;
     gl_FragColor=vec4(uColor,uAlpha*a);}`;
-  const focus={
-    mca:{center:[.78,.66,.68],radii:[.36,.25,.26]},
-    aca:{center:[.18,.85,.65],radii:[.33,.21,.29]},
-    pca:{center:[.69,.57,.10],radii:[.40,.38,.29]},
-  };
   if(!atlasBounds.isEmpty()&&bspan.x>0&&bspan.y>0&&bspan.z>0){
     for(const id of Object.keys(corticalNames)){
       const f=focus[id];
-      for(const n of cortex){if(!corticalNames[id].has(n.region))continue;
+      for(const n of cortex){if(n.side!=='left'||!corticalNames[id].has(n.region))continue;
         for(const orig of (meshById.get(n.id)||[])){
           if(!orig.geometry?.attributes?.position)continue;
           const shader=new T.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,
            uniforms:{uAtlas:{value:new T.Matrix4().multiplyMatrices(inv,orig.matrixWorld)},uMin:{value:bmin},uSpan:{value:bspan},
-            uColor:{value:new T.Color(0xF15666)},uCenter:{value:new T.Vector3(...f.center)},uRadii:{value:new T.Vector3(...f.radii)},uAlpha:{value:.85}},
+            uColor:{value:new T.Color(colors.cortical)},uCenter:{value:new T.Vector3(...f.center)},uRadii:{value:new T.Vector3(...f.radii)},uAlpha:{value:.85}},
            transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
           const mesh=new T.Mesh(orig.geometry,shader);mesh.name=`MODE2_INFARCT_${id}_${n.side}`;
-          mesh.matrixAutoUpdate=false;mesh.matrix.copy(orig.matrix);mesh.renderOrder=18;
-          mesh.raycast=()=>{};mesh.visible=false;orig.parent.add(mesh);
-          materials.push(shader);originals.push({id,side:n.side,mesh,orig});
+          mesh.matrixAutoUpdate=false;mesh.matrix.copy(new T.Matrix4().multiplyMatrices(inv,orig.matrixWorld));mesh.renderOrder=18;
+          mesh.raycast=()=>{};mesh.visible=false;root.add(mesh);
+          materials.push(shader);originals.push({id,mesh});
         }
       }
     }
   }else diagnostics.missing.push('cortical bounding box');
-  const deepGroups=new Map();
-  for(const c of CASES.filter(x=>x.kind!=='sah'&&!x.artery))for(const side of ['left','right']){
+  const deepGroups=new Map(),sectionGeometry={};
+  for(const c of CASES.filter(x=>x.kind!=='sah'&&!x.artery))for(const side of ['left']){
     const a=featurePoint(c,side);
     if(!a||!a.ref){diagnostics.missing.push(c.id+'|'+side);continue;}
     const span=a.ref.getSize(new T.Vector3());
@@ -138,26 +234,39 @@
     const sy=clamp(span.y*(isLacune?.18:.37),radius*.7,radius*1.8);
     const sz=clamp(span.z*(isLacune?.18:.38),radius*.7,radius*1.8);
     const g=new T.Group();g.position.copy(a.p);g.name=`MODE2_${c.id}_${side}`;
-    const coreMat=new T.MeshPhongMaterial({color:isLacune?0xf05a6f:0xab263f,emissive:isLacune?0x721c35:0x581321,emissiveIntensity:.28,
-       transparent:true,opacity:isLacune?.84:.93,depthWrite:false,side:T.DoubleSide});
+    const coreMat=new T.MeshBasicMaterial({color:new T.Color(isLacune?colors.lacune:colors.bleed).convertSRGBToLinear(),
+       transparent:true,opacity:isLacune?.84:.93,depthWrite:false,depthTest:false,toneMapped:false,side:T.FrontSide});
     const geo=new T.SphereGeometry(1,28,20);
     const core=new T.Mesh(geo,coreMat);core.scale.set(sx,sy,sz);core.renderOrder=19;core.raycast=()=>{};g.add(core);
-    const shellMat=new T.MeshBasicMaterial({color:isLacune?0xffa4b0:0xf27a84,transparent:true,opacity:.18,depthWrite:false,side:T.DoubleSide});
+    const shellMat=new T.MeshBasicMaterial({color:isLacune?0xffa4b0:0xf27a84,transparent:true,opacity:.10,depthWrite:false,depthTest:false,side:T.FrontSide});
     const shell=new T.Mesh(new T.SphereGeometry(1,24,16),shellMat);shell.scale.set(sx*1.23,sy*1.23,sz*1.23);shell.renderOrder=18;shell.raycast=()=>{};g.add(shell);
     g.visible=false;root.add(g);deepGroups.set(c.id+'|'+side,g);
     diagnostics.anchors[c.id+'|'+side]={center:a.p.toArray(),source:a.source,size:[sx,sy,sz]};
+    sectionGeometry[c.id]={...diagnostics.anchors[c.id+'|'+side],relative:[clamp((a.p.x-a.ref.min.x)/Math.max(span.x,1e-8),0,1),clamp((a.p.z-a.ref.min.z)/Math.max(span.z,1e-8),0,1)]};
   }
-  let selected=null,selectedSide='left',displayHemisphere='both';
-  function setSelection(id,side){selected=byId[id]?id:null;selectedSide=(side==='right'?'right':'left');update();}
+  let selected=null,sectionCache=new WeakMap();
+  const sectionAtlas={min:bmin.toArray(),span:bspan.toArray()};
+  function setSelection(id){const next=Object.hasOwn(byId,id)?id:null;
+    if(selected!==next)sectionCache=new WeakMap();selected=next;update();}
   function update(){
-    const allowed=displayHemisphere==='both'||displayHemisphere===selectedSide;
-    for(const o of originals)o.mesh.visible=allowed&&o.id===selected&&o.side===selectedSide&&o.orig.visible;
-    for(const [key,g] of deepGroups)g.visible=allowed&&key===selected+'|'+selectedSide;
-    diagnostics.drawn[selected||'none']=originals.filter(o=>o.id===selected&&o.side===selectedSide).length+(deepGroups.has(selected+'|'+selectedSide)?1:0);
+    for(const o of originals)o.mesh.visible=o.id===selected;
+    for(const [key,g] of deepGroups)g.visible=key===selected+'|left';
+    diagnostics.drawn[selected||'none']=originals.filter(o=>o.id===selected&&o.mesh.visible).length+(deepGroups.has(selected+'|left')?1:0);
   }
   update();
-  function setHemisphere(side){displayHemisphere=side||'both';update();}
-  return {setSelection,setHemisphere,update,getDiagnostics:()=>({...diagnostics,selected,side:selectedSide,corticalMeshes:originals.length}),
+  function section({sourceY,z,labels,vascular}={}){
+    if(!selected||!labels?.ids)return null;
+    const prev=sectionCache.get(labels);
+    if(prev&&prev.sourceY===sourceY&&prev.z===z&&prev.vascular===vascular)return prev.result;
+    const result=buildSection(selected,sectionGeometry[selected],sectionAtlas,sourceY,z,labels,vascular);
+    sectionCache.set(labels,{sourceY,z,vascular,result});
+    return result;
+  }
+  function getSectionCenterY(id=selected){
+    const f=focus[id];return sectionGeometry[id]?.center[1]??(f&&sectionAtlas.span[1]>0?sectionAtlas.min[1]+f.center[1]*sectionAtlas.span[1]:null);
+  }
+  return {setSelection,setHemisphere(){},update,section,getSectionCenterY,
+    getDiagnostics:()=>({...diagnostics,selected,side:'left',corticalMeshes:originals.length}),
     dispose(){for(const o of originals)o.mesh.parent?.remove(o.mesh);for(const m of materials)m.dispose();
       root.traverse(o=>{if(o.isMesh){o.geometry?.dispose();o.material?.dispose();}});root.parent?.remove(root);}};
  }

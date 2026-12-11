@@ -8,11 +8,31 @@
  * only refines inferior temporal and ACA/PCA watershed boundaries.
  */
 (function(){'use strict';
+const DEFAULT_OPACITY=.80;
 const TERRITORIES=[
  {id:'ACA',ja:'前大脳動脈',en:'Anterior cerebral artery',color:'#E69F00',summary:'内側前頭・頭頂葉（傍中心小葉、帯状回前部など）と上縁の一部。皮質領域の代表的な分布です。'},
  {id:'MCA',ja:'中大脳動脈',en:'Middle cerebral artery',color:'#0072B2',summary:'前頭・頭頂・側頭葉の外側面の大部分（上・中側頭回、側頭極を含む）、島皮質。内側面は原則として含めません。'},
  {id:'PCA',ja:'後大脳動脈',en:'Posterior cerebral artery',color:'#CC79A7',summary:'後頭葉と側頭葉の内側・下面（紡錘状回・海馬傍回など）が中心。外側の上・中側頭回は原則としてMCA。個人差あり。'},
 ];
+// A three-territory atlas is not a map of perforator branches. Keep
+// individually labeled nuclei and the named capsule parcels out of its fill.
+const isCapsule=(t,wm)=>t===2&&wm>=17&&wm<=22;
+function canPaintCerebralTerritory(t,wm){
+ return t===1||t===14||t===2&&!isCapsule(t,wm);
+}
+const deepNuclei={
+ 7:{subtitle:'後大脳動脈の穿通枝・後交通動脈の枝',description:'視床は穿通枝が主です。前部は後交通動脈の枝、正中傍・下外側・後部は後大脳動脈の枝が支配するのが基本です。'},
+ 8:{subtitle:'レンズ核線条体動脈（中大脳動脈の穿通枝）',description:'被殻の主な血管はレンズ核線条体動脈です。'},
+ 9:{subtitle:'レンズ核線条体動脈・前脈絡叢動脈',description:'淡蒼球の主な血管はレンズ核線条体動脈と前脈絡叢動脈です。'},
+ 10:{subtitle:'レンズ核線条体動脈・Heubner反回動脈',description:'尾状核ではレンズ核線条体動脈が主に支配し、頭部には前大脳動脈からのHeubner反回動脈も入ります。'}
+};
+function perforatorNote(t,wm){
+ if(deepNuclei[t])return deepNuclei[t];
+ if(!isCapsule(t,wm))return null;
+ if(wm<=18)return {subtitle:'レンズ核線条体動脈・Heubner反回動脈',description:'内包前脚は、主にレンズ核線条体動脈と前大脳動脈のHeubner反回動脈に支配されます。'};
+ if(wm<=20)return {subtitle:'レンズ核線条体動脈・前脈絡叢動脈',description:'内包後脚は、主にレンズ核線条体動脈と前脈絡叢動脈に支配されます。'};
+ return null;
+}
 const regionIndex={'Frontal lobe':1,'Parietal lobe':2,'Temporal lobe':3,'Occipital lobe':4,'Limbic lobe':5,'Insula':6};
 const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n));
 /** Anatomically named parcels override crude whole-brain XYZ thresholds.
@@ -155,23 +175,25 @@ function create(T,{gltfScene,meshById,nodes}){
      orig.parent.add(overlay);overlays.push({mesh:overlay,orig,side:n.side});materials.push(mat);
    }
  }
- let selected=[],hemisphere='both',opacity=.66;
+ let selected=[],hemisphere='both',opacity=DEFAULT_OPACITY;
  const apply=()=>{
    const ids=new Set(selected);const sel=new T.Vector3(+ids.has('ACA'),+ids.has('MCA'),+ids.has('PCA'));
    for(const o of overlays){
-     o.mesh.visible=ids.size>0&&(hemisphere==='both'||o.side===hemisphere)&&o.orig.visible;
+     const anatomy=o.orig.userData;
+     o.mesh.visible=opacity>0&&ids.size>0&&(hemisphere==='both'||o.side===hemisphere)&&
+       !anatomy.hemiHidden&&!anatomy.isoHidden&&!anatomy.subsetHidden;
      o.mesh.material.uniforms.uSelected.value.copy(sel);
      o.mesh.material.uniforms.uAlpha.value=opacity;
    }
  };
  function setSelection(ids,side,alpha){
    selected=Array.isArray(ids)?ids.filter(x=>TERRITORIES.some(t=>t.id===x)):[];
-   hemisphere=side||'both';opacity=clamp(Number.isFinite(alpha)?alpha:.66,.08,.88);apply();
+   hemisphere=side||'both';opacity=clamp(Number.isFinite(alpha)?alpha:DEFAULT_OPACITY,0,1);apply();
  }
  return {setSelection,update:apply,
   getDiagnostics:()=>({ready:true,version:'0.8F',exclusive:true,namedParcels:true,overlayMeshes:overlays.length,regionCount,
-    selected:selected.slice(),bounds:[min.toArray(),bounds.max.toArray()]}),
+    selected:selected.slice(),opacity,visibleMeshes:overlays.filter(o=>o.mesh.visible).length,bounds:[min.toArray(),bounds.max.toArray()]}),
   dispose(){for(const o of overlays)o.mesh.parent?.remove(o.mesh);for(const m of materials)m.dispose();}};
 }
-window.Mode2Territories={TERRITORIES,classify,weight,parcelForNode,create};
+window.Mode2Territories={DEFAULT_OPACITY,TERRITORIES,canPaintCerebralTerritory,perforatorNote,classify,weight,parcelForNode,create};
 })();

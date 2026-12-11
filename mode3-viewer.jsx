@@ -339,13 +339,13 @@ function Mode3CTCoordinateGuide({position,bounds,lesion}) {
   <div className="mode3-registration-note">患者RAS座標：R右・L左・A前・P後・S上・I下｜CT撮像範囲（脳表形状ではありません）</div></div>;
 }
 
-function Mode3Viewer({mobile,mod,windowMode,sourceSceneRef,position,setPosition,onMeta,fitSignal,lesionEnabled=false,lesionKind="ischemia",lesionRegion="mca",lesionTime=0,lesionView="realistic"}) {
+function Mode3Viewer({mobile,mod,windowMode,sourceSceneRef,position,setPosition,onMeta,fitSignal,transformRef,lesionEnabled=false,lesionKind="ischemia",lesionRegion="mca",lesionTime=0,lesionView="realistic"}) {
  const API=window.Mode3Imaging;
  const [vol,setVol]=React.useState({}),[error,setError]=React.useState(''),[loading,setLoading]=React.useState('');
  const [activePane,setActivePane]=React.useState('brain');
  const [modalities,setModalities]=React.useState({});
  const refs=React.useRef({}),guideRef=React.useRef(null);
- const transform=React.useRef({axial:{zoom:1,panX:0,panY:0},coronal:{zoom:1,panX:0,panY:0},sagittal:{zoom:1,panX:0,panY:0}});
+ const transform=transformRef;
  const gestures=React.useRef({}),frames=React.useRef({}),renderLock=React.useRef(0),pixelCache=React.useRef({});
  const FILES=[['ct','mode3_data/CT-brain.nrrd'],['t1','ICBM09c_T1.nrrd'],['t2','ICBM09c_T2.nrrd']];
  React.useEffect(()=>{let cancelled=false;
@@ -363,7 +363,7 @@ function Mode3Viewer({mobile,mod,windowMode,sourceSceneRef,position,setPosition,
    setPosition(p=>p||[0,-16,30]);setError('');
    }catch(err){if(!cancelled)setError(err.message||String(err));}finally{if(!cancelled)setLoading('');}
   })();return()=>{cancelled=true;};},[]);
- React.useEffect(()=>{for(const t of Object.values(transform.current)){t.zoom=1;t.panX=0;t.panY=0;}pixelCache.current={};requestRender();},[fitSignal]);
+ React.useEffect(()=>{pixelCache.current={};requestRender();},[fitSignal]);
  const bounds=vol[mod]?.bounds||null;
  const lesion=lesionEnabled&&bounds?{...mode3TeachingLesion(bounds,lesionKind,lesionTime,lesionRegion),view:lesionView}:null;
  const lesionAppearance={...mode3ApplyVisibility(mode3LesionAppearance(mod,lesionKind,lesionTime,lesionRegion),lesionView),modality:mod};

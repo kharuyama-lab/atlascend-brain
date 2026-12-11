@@ -13,3 +13,5 @@ Other runtime dependencies are loaded from third-party CDNs, not bundled in this
 
 The atlas models, imaging datasets, and viewer code have separate rights and notices; see credits.html, LICENSE, MODEL_ATTRIBUTION.md, MODE1_LICENSE_AND_CREDITS.md, and COPYING_ICBM.txt.
 This notice is not a substitute for final per-asset source provenance and license clearance.
+
+Mode 3 uses the original local CT and MRI files already published by this repository. Mode 1 uses display-only resampling of existing model meshes. See credits.html for the sources and modifications for Mode 2.

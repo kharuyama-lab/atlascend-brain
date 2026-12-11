@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>歯状核赤核視床路の交叉 | ATLASCEND Brain</title>
+  <style>
+    :root { color-scheme:dark;background:#101823;color:#e7f0f8;font:15px/1.55 system-ui,sans-serif }
+    *{box-sizing:border-box}
+    body{margin:0}
+    main{max-width:1130px;margin:auto;padding:18px 22px 26px}
+    a{color:#9edaf1;text-underline-offset:.18em}
+    header{margin:0 0 13px}
+    h1{font-size:clamp(1.25rem,3vw,1.9rem);line-height:1.25;margin:8px 0 3px;letter-spacing:.02em}
+    p{margin:0}
+    .intro,.provenance{color:#b3c5d5}
+    .controls{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:0 0 8px}
+    .views{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    article{min-width:0;background:#152132;border:1px solid #35465a;border-radius:11px;padding:10px}
+    h2{margin:0 0 7px;font-size:1rem}
+    h2 small{color:#aabdce;font-weight:500;font-size:.78em;margin-left:.28em}
+    canvas{width:100%;height:auto;aspect-ratio:540/372;display:block;background:#111b29;border:1px solid #344459;border-radius:7px;outline-offset:2px}
+    #orbit{touch-action:none;cursor:grab}
+    #orbit[data-dragging="true"]{cursor:grabbing}
+    button{font:inherit;font-weight:700;border:1px solid #526b87;color:#e9f5ff;background:#223247;border-radius:7px;padding:4px 9px;cursor:pointer}
+    button:hover{background:#30435c}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #8fe2ff;outline-offset:2px}
+    button[aria-current="true"]{background:#2c4e62;border-color:#7bc7e8;color:#f4fbff}
+    button[disabled]{opacity:.45;cursor:default}
+    .level-row label,.readout{white-space:nowrap}
+    .level-row input{flex:1 1 190px;margin:0;accent-color:#8dd3ec}
+    .readout{min-width:16ch;color:#cde9fa;font-variant-numeric:tabular-nums}
+    .position{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:11px}
+    .position button{font-size:.82rem}
+    .key{margin:10px 0 6px;display:flex;flex-wrap:wrap;gap:8px 19px}
+    .key span::before{content:"";display:inline-block;width:1em;height:.16em;vertical-align:middle;margin-right:.45em;border-radius:.2em;background:currentColor}
+    .crossed{color:#ffd681}.uncrossed{color:#79e8ec}.plane{color:#a7bace}
+    .status{color:#d9e7f1;margin-bottom:5px;min-height:1.55em}
+    .explain{font-size:.87rem;margin-top:12px;padding:8px 12px;border-left:2px solid #6688a4;background:#172537;color:#dbe7f1}
+    .explain p+p{margin-top:5px}
+    footer{font-size:.8rem;color:#adbfce;margin-top:11px;display:flex;gap:8px 24px;flex-wrap:wrap}
+    @media(max-width:720px){main{padding:14px 12px}.views{grid-template-columns:1fr}.key{font-size:.86rem}}
+  </style>
+  <script src="mode2-drtt-study.js?v=1" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <a href="./?atlas=pathways">ATLASCEND Brain Mode 2 に戻る</a>
+    <h1>歯状核赤核視床路：交叉と非交叉</h1>
+    <p class="intro">1人のヒトの拡散MRIから再構成した参照像です。ATLASCEND本体の3D脳モデルには重ねていません。</p>
+  </header>
+  <div class="controls" aria-label="経路の表示">
+    <button type="button" id="side" disabled>小脳の起始：左</button>
+    <button type="button" id="part" disabled>交叉・非交叉</button>
+    <button type="button" id="reset" disabled>3Dの向きを戻す</button>
+  </div>
+  <div class="controls level-row">
+    <label for="level">水平断面の高さ</label>
+    <input id="level" type="range" min="-34" max="7" step="1" value="-12" disabled>
+    <output class="readout" id="height" for="level">参照座標 −12 mm</output>
+  </div>
+  <div class="position" aria-label="主な高さ">
+    <button type="button" data-z="-29" disabled>小脳</button>
+    <button type="button" data-z="-21" disabled>上小脳脚付近</button>
+    <button type="button" data-z="-12" disabled aria-current="true">交叉付近</button>
+    <button type="button" data-z="-3" disabled>視床付近</button>
+  </div>
+  <div class="views">
+    <article>
+      <h2>3D参照像 <small>ドラッグ、または矢印キーで回転</small></h2>
+      <canvas id="orbit" width="540" height="372" tabindex="0" aria-label="小脳から視床付近に上行する参照線と、選択した水平断面。矢印キーで回転"></canvas>
+    </article>
+    <article>
+      <h2>同じ高さの水平断面</h2>
+      <canvas id="axial" width="540" height="372" aria-label="同一の拡散MRIの水平断面。上が前、画面の左が被検者の右。色の点は3D参照線の断面での切り口"></canvas>
+    </article>
+  </div>
+  <div class="key"><span class="crossed">交叉：反対側の視床へ</span><span class="uncrossed">非交叉：同じ側の視床へ</span><span class="plane">3Dの面：右の水平断面</span></div>
+  <p class="status" id="state" role="status">参照データを読み込み中…</p>
+  <aside class="explain">
+    <p>交叉成分は、歯状核から同側の上小脳脚を上り、尾側中脳で正中を越えて反対側の視床へ向かいます。非交叉成分は同じ側を上行します。右の点は、左に表示した参照線が同じ水平面を横切る位置です。</p>
+    <p class="provenance">軸索そのものやシナプス、束の境界・線維数を示すものではありません。背景は同一撮像の拡散MRI（b=0、元の解像度2.5 mm）を水平に再表示したものです。赤核や歯状核、視床亜核をこの画像から個別に分けていません。視床以降の皮質投射は表示していません。</p>
+  </aside>
+  <footer><span>BrainstemSeg v4.2 公開テスト例を抽出・再表示（CC BY 4.0）</span><a href="credits.html">出典・ライセンス</a></footer>
+</main>
+</body>
+</html>

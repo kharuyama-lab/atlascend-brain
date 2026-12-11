@@ -96,10 +96,123 @@
     const cats = {};                       // cat -> { want, targetOpacity, meshes[] }
     function C(cat) { if (!cats[cat]) cats[cat] = { want: true, targetOpacity: 1, meshes: [] }; return cats[cat]; }
     const allMeshes = [];
+    const nodeMetadata=new Map(window.BRAIN.nodes.map(n=>[n.id,n]));
     // Preserve original GLB metadata before userData is replaced for interaction.
     const sourceCoreMeshes = [];
     const meshById = new Map();             // nodeId -> [meshes]
     let loaded = false;
+    let m1Emphasis=0,m1Style='tissue',m1Active=true,m1MotionUntil=0,m1LightFrame=false,m1DrawUntil=0,m1Pending=null,m1ApplyOpacity=false;
+    const M1_IDLE_DELAY_MS=10000, M1_IDLE_FRAME_MS=50;
+    let m1Spin='idle',m1Level=100,m1View={},m1Axis='whole',m1RestAt=performance.now()+M1_IDLE_DELAY_MS,m1Fade=false,m1PreloadTimer=0;
+    const m1Wake=(ms=420)=>{m1DrawUntil=Math.max(m1DrawUntil,performance.now()+ms);};
+    function pauseMode1Spin(){if(m1Active)m1RestAt=performance.now()+M1_IDLE_DELAY_MS;}
+    function setMode1Spin(mode){
+      if(m1Spin!==mode){m1Spin=mode;pauseMode1Spin();m1Wake();}
+    }
+    const m1Saved=new Map();
+    const m1Source = new T.Group();model.add(m1Source);
+    const m1=window.Mode1Section?.create(T,m1Source,renderer,()=>allMeshes,m=>opts.onMode1CutStatus?.(m),()=>{m1DrawUntil=performance.now()+450;});
+    const regionColors=new Map(),m1SelectColor=new T.Color('#55efda');
+    const locateCache=new Map(), locatorPoint=new T.Vector3();
+    const selectPulseTint=new T.Color('#ffbb49');
+    const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+    const MODE1_PULSE_MS=3000,MODE1_PULSE_INTERVAL_MS=580;
+    function mode1PulseAmount(elapsed,reduce){
+      if(elapsed<0||elapsed>=MODE1_PULSE_MS)return 0;
+      const envelope=Math.min(1,elapsed/100,(MODE1_PULSE_MS-elapsed)/(reduce?350:420));
+      if(reduce)return .62*envelope;
+      // Start with a clear peak at 120 ms, then four short pulses. No on/off strobe.
+      // Freeze the phase during the final fade so brightness cannot rise again.
+      const wave=.5+.5*Math.cos(2*Math.PI*(Math.min(elapsed,MODE1_PULSE_MS-420)-120)/MODE1_PULSE_INTERVAL_MS);
+      return (.10+.82*wave*wave)*envelope;
+    }
+    let sectionMessage='',cutFocusPending=null,selectionPulse=null,lastPulseAmount=0;
+    function pulseMode1Nodes(ids){
+      if(!m1Active||renderer.xr.isPresenting||!ids?.length)return;
+      const targets=new Set(ids);
+      selectionPulse={targets,queued:performance.now(),start:null};
+      m1?.setPulseTargets(targets);pauseMode1Spin();m1Wake();
+    }
+    function endMode1Pulse(){
+      if(!selectionPulse)return;
+      selectionPulse=null;m1?.setPulseTargets(null);m1?.setPulseAmount(0);m1Wake();
+    }
+    function pulseFrame(now,ready){
+      if(!selectionPulse)return 0;
+      if(!ready){
+        if(now-selectionPulse.queued>6000)endMode1Pulse();
+        return 0;
+      }
+      if(selectionPulse.start==null)selectionPulse.start=now;
+      const elapsed=now-selectionPulse.start;
+      if(elapsed>=MODE1_PULSE_MS){
+        // Paint the unlit proxy before returning to the full static mesh.
+        m1MotionUntil=Math.max(m1MotionUntil,now+150);
+        endMode1Pulse();return 0;
+      }
+      return mode1PulseAmount(elapsed,reducedMotion.matches);
+    }
+    function locateStructure(id){
+      if(locateCache.has(id))return locateCache.get(id);
+      const meshes=(meshById.get(id)||[]).filter(m=>m.geometry?.attributes.position);
+      if(!meshes.length)return null;
+      const box=boxOfMeshes(meshes);
+      if(box.isEmpty())return null;
+      const center=box.getCenter(new T.Vector3()),surface=center.clone(),sample=new T.Vector3();
+      let dist=Infinity;
+      for(const mesh of meshes){
+        const p=mesh.geometry.attributes.position;
+        mesh.updateWorldMatrix(true,false);
+        const stride=Math.max(1,Math.floor(p.count/500));
+        for(let i=0;i<p.count;i+=stride){
+          sample.fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld);
+          const d=sample.distanceToSquared(center);if(d<dist){dist=d;surface.copy(sample);}
+        }
+      }
+      const hit={box,center,surface};
+      locateCache.set(id,hit);return hit;
+    }
+    function updateMode1LocationStatus(){
+      const id=m1View.selected,node=id!=null?nodeMetadata.get(id):null;
+      let note='';
+      if(m1Active&&!renderer.xr.isPresenting&&node&&locateStructure(id)){
+        if(window.Mode1Section.opacityFor(m1View,id,node.category,node.side,1,1)<=.012)
+          note='対象が非表示です。対象の表示やFade設定を確認してください。';
+        else if(m1?.active()&&!m1.selectedPoint(locatorPoint))
+          note='現在の断面には対象が写っていません。';
+      }
+      if(note!==sectionMessage){sectionMessage=note;opts.onMode1LocationStatus?.(note);}
+    }
+    function setMode1Options(opt){
+      const nextAxis=opt.enabled?opt.axis:'whole';
+      if(opt.enabled&&(!m1Active||m1Axis!==nextAxis))m1RestAt=performance.now()+M1_IDLE_DELAY_MS;
+      if(opt.enabled&&loaded&&!m1?.wholeReady()&&!m1PreloadTimer)m1PreloadTimer=setTimeout(warmWhole,100);
+      if(opt.enabled&&(!m1Active||opt.hemis!==m1View.hemis||opt.fadeOpacity!==m1View.fadeOpacity||
+        Object.keys(opt.layers).some(k=>opt.layers[k].display!==m1View.layers?.[k]?.display)))m1ApplyOpacity=true;
+      if(!opt.enabled)endMode1Pulse();
+      m1Active=opt.enabled;m1Axis=nextAxis;m1Level=opt.level;m1View=opt;m1Pending=null;m1Wake(600);
+      document.documentElement.toggleAttribute('data-mode1-view',m1Active);
+      m1Style=opt.colorMode;
+      m1Emphasis=opt.enabled?(opt.emphasis||0):0;
+      if(spinal)spinal.setOpacity(spinalAlpha*(m1Emphasis===1?.20:1));
+      m1?.configure(opt.enabled?opt.axis:'whole',opt.level,opt);
+    }
+    function mode1Motion(){m1MotionUntil=performance.now()+180;m1Wake(260);pauseMode1Spin();}
+    function mode1Slide(v){m1Level=v;m1Pending=v;mode1Motion();}
+    function cameraBookmark(){
+      return {t:tgtGoal.toArray(),r:sphGoal.radius,p:sphGoal.phi,a:sphGoal.theta,spin:autoRot};
+    }
+    function restoreBookmark(view){
+      if(!view){reset();return;}
+      tgtGoal.fromArray(view.t);sphGoal.set(view.r,view.p,view.a);autoRot=view.spin;idleTimer=0;
+    }
+    function orientSection(axis){
+      if(axis==='x'){sphGoal.theta=1.13;sphGoal.phi=1.22;}
+      if(axis==='y'){sphGoal.theta=.40;sphGoal.phi=.45;}
+      if(axis==='z'){sphGoal.theta=.28;sphGoal.phi=1.31;}
+      sphGoal.theta+=Math.PI-.25;sphGoal.radius=5.45;tgtGoal.set(0,.20,0);
+      autoRot=false;idleTimer=0;pauseMode1Spin();m1Wake();
+    }
     // Scene lifetime is separate from asynchronous GLTF loading.
     let sceneDisposed = false;
     let contextLost = false;
@@ -138,16 +251,21 @@
     // representative pathway in Mode2 when CST is selected.
     const nativeCSTIds=new Set((window.BRAIN?.nodes||[])
       .filter(n=>n.category==='tracts'&&n.label==='Corticospinal tract').map(n=>n.id));
+    const isCSTFamily=id=>['Corticospinal tract','Uncrossed lateral corticospinal component','Anterior corticospinal tract'].includes(id);
     function suppressNativeCST(m){
-      return !!mode2 && mode2AxialEnabled && mode2Selection.includes('Corticospinal tract') &&
+      return !!mode2 && mode2AxialEnabled && mode2Selection.some(isCSTFamily) &&
         m.userData.cat==='tracts' && nativeCSTIds.has(m.userData.nodeId);
     }
     let mode2AxialEnabled=false;
-    const mode2SmoothCache=new Map();
+    let mode2RoutePresentation=false;
+    let mode2LowerCord=null,mode2Variant=0;
+    let mode2TrackSide='standard', mode2ContextHemis=null, mode2SideFade=.06, mode2BrainstemStudy=null, mode2NativeSection=false;
+    const mode2Rows=new Map(),mode2LabelRows=new Map(),mode2Ids=new Map(),mode2Crossings=new Map();
+    let mode2ScrubUntil=0,mode2LastDraw=0,mode2Draws=0,mode2Renders=0,mode2Quality=0;
     let mode2LevelCache=null;
     let gltfForMode2=null;
     // Mode 2 cortical perfusion territories are layered over unmodified GLB gyri.
-    let mode2Territories=null, territorySelection=[], territoryOpacity=.48;
+    let mode2Territories=null, territorySelection=[], territoryOpacity=window.Mode2Territories?.DEFAULT_OPACITY??.80, territorySide="both", vesselSide="both", mode2VascularGuide=false;
     let mode2Vessels=null, vesselSelection=[], vesselEnabled=true;
     let mode2Lesions=null, lesionSelection=null, lesionSide='left';
 
@@ -155,7 +273,7 @@
     // Mode 1 contextual anatomical landmarks and subtle direction cues.
     // All 3D structures referenced here are native GLB meshes; no invented
     // internal-capsule / spinal-cord geometries are inserted.
-    let currentRouteLabels = [];
+    let currentRouteLabels = [], routeLabelMode='routes';
     let currentImpulseLabels = [];
     let routeContextIds = new Set();
     let markers = [];
@@ -172,21 +290,73 @@
     }
     function buildRouteAnnotations() {
       annotationLayer.replaceChildren();
+      annotationLayer.setAttribute('aria-hidden','true');
       markers = [];
       routeContextIds = new Set();
-      if (!loaded) return;
+      if (!loaded||mode2AxialEnabled&&routeLabelMode==='off') return;
       const routes = window.Mode1Routes || {};
-      const labels = currentRouteLabels.slice(0, 2); // avoid crowding for multiple tracts
-      const unique = new Set();
+      if(mode2AxialEnabled&&routeLabelMode==='anatomy'){
+        for(const part of window.Mode2AnatomyLabels?.forRoutes(currentRouteLabels)||[]){
+          const sources=part.ids.flatMap(id=>(meshById.get(id)||[]).slice(0,1)
+            .map(mesh=>({id,mesh})));
+          if(!sources.length)continue;
+          for(const {id} of sources)routeContextIds.add(id);
+          const mesh=sources[0].mesh;
+          mesh.geometry.computeBoundingBox();
+          const anchor=part.point?new T.Vector3(...part.point):mesh.geometry.boundingBox.getCenter(new T.Vector3());
+          const worldToAnchor=mesh.matrixWorld.clone().invert();
+          const alternates=part.point?[]:sources.slice(1).map(({mesh:m})=>{
+            m.geometry.computeBoundingBox();
+            return m.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(m.matrixWorld).applyMatrix4(worldToAnchor);
+          });
+          const el=document.createElement('button');el.type='button';el.className='atlas-m2-anatomy-label';
+          el.textContent=part.ja;el.title=part.description;el.dataset.anatomyName=part.ja;
+          el.setAttribute('aria-label',part.ja+'の解説');
+          el.addEventListener('click',()=>opts.onLandmarkPick?.(part));
+          annotationLayer.removeAttribute('aria-hidden');annotationLayer.appendChild(el);
+          markers.push({mesh:part.point?gltfForMode2:mesh,el,anchor,alternates,virtual:true,side:'median',color:part.color});
+        }
+        return;
+      }
+      const teachingLabels=mode2AxialEnabled?mode2?.teachingLabels?.()||[]:[];
+      if(mode2AxialEnabled&&routeLabelMode==='routes'&&gltfForMode2){
+        const nameStyle='position:absolute;left:0;top:0;display:none;font:600 11px/1.35 system-ui;color:#f1f6fc;background:#121d2a;border-radius:6px;padding:3px 6px;white-space:nowrap;box-shadow:0 2px 6px #0006;';
+        for(const a of teachingLabels.filter(a=>currentRouteLabels.includes(a.id))){
+          const el=document.createElement('div');el.textContent=a.ja;el.title=a.en;el.style.cssText=nameStyle+'border-left:3px solid '+a.color;el.dataset.routeName=a.id;
+          annotationLayer.appendChild(el);
+          markers.push({mesh:gltfForMode2,el,anchor:a.point,offset:markers.length,virtual:true,side:'median',routeName:true,alternates:a.alternates,color:a.color});
+        }
+      }
+      if(mode2AxialEnabled&&routeLabelMode==='routes')return;
+      const labels = currentRouteLabels.slice(0, 3),unique = new Set();
+      if(mode2AxialEnabled&&!unique.has('Base of peduncle')&&currentRouteLabels.some(isCSTFamily)){
+        // Anatomical mesh anchor, not an estimated 3D tract position.
+        const side=mode2TrackSide==='right'?'right':'left';
+        const n=window.BRAIN.nodes.find(n=>n.label==='Base of peduncle'&&n.side===side);
+        const mesh=n&&meshById.get(n.id)?.[0];
+        if(mesh){
+          routeContextIds.add(n.id);unique.add(n.label);
+          mesh.geometry.computeBoundingBox();
+          const el=document.createElement('div');el.textContent='大脳脚底';el.dataset.anatomyName='大脳脚底';
+          el.title='中脳腹側。皮質脊髄路は黒質の腹側にある脚底を通ります。';
+          el.style.cssText='position:absolute;left:0;top:0;font:600 11px system-ui;color:#f1f6fc;background:#121d2a;border-radius:6px;padding:3px 6px;white-space:nowrap;';
+          annotationLayer.appendChild(el);
+          markers.push({mesh,el,anchor:mesh.geometry.boundingBox.getCenter(new T.Vector3()),offset:0,color:'#e5c690'});
+        }
+      } // chips for at most two selected routes
       labels.forEach((routeLabel, ri) => {
         const route = routes[routeLabel];
-        if (!route) return;
-        route.landmarks.filter(l => l.mesh).forEach((landmark, i) => {
+        if(!route)return;
+        const landmarks=(route?.landmarks||[]).filter(l=>l.mesh&&!['Medial lemniscus','Corticospinal tract','Optic radiation'].includes(l.mesh));
+        const entries=landmarks;
+        entries.forEach((landmark, i) => {
+          if(routeLabel==='Corticospinal tract'&&['Precentral gyrus','Pons'].includes(landmark.mesh))return; // curve-anchored instead
+          if(routeLabel==='Corticospinal tract'&&landmark.mesh==='Midbrain')landmark={...landmark,name:'大脳脚底',mesh:'Base of peduncle',note:'黒質の腹側にある脚底。'};
           const ids = idsForLandmark(landmark.mesh);
           ids.forEach(id => routeContextIds.add(id));
           // For labels, show one side only when both are on, to avoid duplicates.
           const filtered = ids.map(id => window.BRAIN.nodes.find(n => n.id === id)).filter(Boolean);
-          const onSide = filtered.find(n => n.side === req.hemisphere) ||
+          const onSide = filtered.find(n => n.side === (landmark.side||req.hemisphere)) ||
                          filtered.find(n => n.side === 'left') || filtered[0];
           if (!onSide || unique.has(landmark.mesh)) return;
           unique.add(landmark.mesh);
@@ -194,9 +364,9 @@
           if (!meshes || !meshes.length) return;
           if (meshes[0].geometry && !meshes[0].geometry.boundingBox) meshes[0].geometry.computeBoundingBox();
           const el = document.createElement('div');
-          el.textContent = landmark.name;
+          el.textContent = landmark.name;el.dataset.anatomyName=landmark.name;
           el.title = landmark.note || landmark.en || '';
-          el.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);font:600 11px/1.35 -apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN",sans-serif;color:#f1f6fc;background:rgba(11,20,35,.86);border:1px solid '+route.color+'aa;border-radius:7px;white-space:nowrap;padding:3px 7px;box-shadow:0 2px 8px rgba(0,0,0,.32);';
+          el.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);font:600 11px/1.35 -apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN",sans-serif;color:#f1f6fc;background:rgba(11,20,35,.86);border:1px solid '+(route?.color||window.Mode2Pathways?.PATHWAYS.find(p=>p.id===routeLabel)?.color||'#7aadd1')+'aa;border-radius:7px;white-space:nowrap;padding:3px 7px;box-shadow:0 2px 8px rgba(0,0,0,.32);';
           annotationLayer.appendChild(el);
           const anchor = meshes[0].geometry && meshes[0].geometry.boundingBox
             ? meshes[0].geometry.boundingBox.getCenter(new T.Vector3()) : new T.Vector3();
@@ -208,34 +378,63 @@
       if(mode2?.getLandmarks && labels.some(l=>l==='Corticospinal tract'||l==='Anterior corticospinal tract')){
         const existing=new Set();
         for(const a of mode2.getLandmarks()){
+          if(a.route&&!labels.includes(a.route))continue;
           if(req.hemisphere==='both' && a.side==='right')continue;
           if(req.hemisphere!=='both' && a.side!==req.hemisphere)continue;
           if(existing.has(a.ja+'|'+a.side))continue;
           existing.add(a.ja+'|'+a.side);
-          const el=document.createElement('div');el.textContent=a.ja;el.title=a.en;
+          const el=document.createElement('div');el.textContent=a.ja;el.title=a.en;el.dataset.anatomyName=a.ja;
           el.style.cssText='position:absolute;left:0;top:0;transform:translate(-50%,-50%);font:600 11px/1.35 -apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN",sans-serif;color:#f1f6fc;background:rgba(11,20,35,.86);border:1px solid '+a.color+'aa;border-radius:7px;white-space:nowrap;padding:3px 7px;box-shadow:0 2px 8px rgba(0,0,0,.32);';
           annotationLayer.appendChild(el);
-          markers.push({mesh:gltfForMode2,el,anchor:a.point.clone(),offset:markers.length,virtual:true,side:a.side});
+          markers.push({mesh:gltfForMode2,el,anchor:a.point.clone(),offset:markers.length,virtual:true,side:a.side,color:a.color});
         }
       }
     }
     function updateRouteAnnotations() {
-      if (!markers.length) return;
-      const rect = dom.getBoundingClientRect();
-      for (const item of markers) {
-        // Actual structure's bounding box center, not an invented landmark coordinate.
-        const pt = item.mesh.localToWorld(item.anchor.clone());
-        const view = pt.clone().project(camera);
-        const front = pt.clone().sub(camera.position).dot(camera.getWorldDirection(new T.Vector3())) > 0;
-        const side = item.virtual ? item.side : item.mesh.userData.side;
-        const sideOK = req.hemisphere === 'both' || side === 'median' || side === req.hemisphere;
-        item.el.style.display = front && sideOK && Math.abs(view.x)<1.05 && Math.abs(view.y)<1.05 ? 'block':'none';
-        item.el.style.left = (rect.left+(view.x+1)*.5*rect.width+25)+'px';
-        item.el.style.top = (rect.top+(1-view.y)*.5*rect.height+(item.offset%2)*13)+'px';
+      if(!markers.length)return;
+      const rect=dom.getBoundingClientRect(), placed=[];
+      const point=new T.Vector3(),direction=camera.getWorldDirection(new T.Vector3());
+      const find=window.Mode2Callouts?.place;
+      function project(item,anchor){
+        point.copy(anchor).applyMatrix4(item.mesh.matrixWorld);
+        if(point.clone().sub(camera.position).dot(direction)<=0)return null;
+        point.project(camera);
+        if(Math.abs(point.x)>.985||Math.abs(point.y)>.985||point.z< -1||point.z>1)return null;
+        return {x:rect.left+(point.x+1)*.5*rect.width,y:rect.top+(1-point.y)*.5*rect.height};
+      }
+      for(const item of markers){
+        const side=item.virtual?item.side:item.mesh.userData.side;
+        if(req.hemisphere!=='both'&&side!=='median'&&side!==req.hemisphere){item.el.style.display='none';if(item.line)item.line.style.display='none';continue;}
+        if(!item.line){
+          item.line=document.createElement('span');
+          item.line.className='atlas-m2-label-leader';item.line.dataset.labelLeader=item.el.textContent;
+          item.line.style.background=item.color||'#8eafc6';
+          annotationLayer.insertBefore(item.line,item.el);
+        }
+        item.el.style.transform='none';
+        item.el.style.display='block';
+        const width=item.width||(item.width=item.el.offsetWidth),height=item.height||(item.height=item.el.offsetHeight);
+        const anchors=[item.anchor,...(item.alternates||[])].map(a=>project(item,a));
+        const out=find?.(rect,anchors,width,height,placed,item.preferred,mode2AxialEnabled);
+        if(!out){item.line.style.display=item.el.style.display='none';if(item.bend)item.bend.style.display='none';continue;}
+        item.preferred={index:out.index,side:out.side};
+        placed.push(out);
+        item.line.style.display='block';item.line.style.left=out.lineX+'px';item.line.style.top=out.centerY+'px';item.line.style.width=out.lineW+'px';
+        item.line.dataset.anchorX=String(out.anchorX);
+        if(Math.abs(out.anchorY-out.centerY)>.1){
+          if(!item.bend){
+            item.bend=document.createElement('span');item.bend.className='atlas-m2-label-leader atlas-m2-label-bend';
+            item.bend.style.background=item.color||'#8eafc6';annotationLayer.insertBefore(item.bend,item.el);
+          }
+          item.bend.style.display='block';item.bend.style.left=out.startX+'px';
+          item.bend.style.top=Math.min(out.anchorY,out.centerY)+'px';
+          item.bend.style.height=(Math.abs(out.anchorY-out.centerY)+1)+'px';
+        }else if(item.bend)item.bend.style.display='none';
+        item.el.style.left=out.x+'px';item.el.style.top=out.y+'px';
       }
     }
-    function setRouteAnnotations(labels) {
-      currentRouteLabels = labels || [];
+    function setRouteAnnotations(labels,kind='routes') {
+      currentRouteLabels = labels || [];routeLabelMode=kind;
       buildRouteAnnotations();
     }
     // A small light band travels *on the tract mesh*, in its anatomical
@@ -341,7 +540,7 @@
           const state={
             label,side,
             center:{value:0},
-            width:{value:0.030},
+            width:{value:0.051},
             strength:{value:0},
             color:{value:new T.Color('#ffffff')},
           };
@@ -364,7 +563,7 @@
               shader.fragmentShader='varying float vRouteArc;\nuniform float uRoutePulsePos;\nuniform float uRoutePulseWidth;\nuniform float uRoutePulseStrength;\nuniform vec3 uRoutePulseColor;\n'+shader.fragmentShader;
               shader.fragmentShader=shader.fragmentShader.replace(
                 '#include <emissivemap_fragment>',
-                '#include <emissivemap_fragment>\nfloat routeDx=(vRouteArc-uRoutePulsePos)/max(0.001,uRoutePulseWidth);\nfloat routeBand=exp(-routeDx*routeDx*3.0);\ntotalEmissiveRadiance+=uRoutePulseColor*(uRoutePulseStrength*routeBand);'
+                '#include <emissivemap_fragment>\nfloat routeDx=(vRouteArc-uRoutePulsePos)/max(0.001,uRoutePulseWidth);\nfloat routeTail=min(0.0,routeDx);\nfloat routeBand=exp(-routeDx*routeDx*3.8);\nrouteBand+=0.27*exp(-abs(routeTail)*1.15)*step(routeDx,0.0)*smoothstep(0.1,0.8,abs(routeDx));\ntotalEmissiveRadiance+=uRoutePulseColor*(uRoutePulseStrength*routeBand);'
               );
             };
             m.material.needsUpdate=true;
@@ -379,14 +578,15 @@
     function updateRouteImpulse(now) {
       // A single short moving accent, with a pause before the next cycle.
       // This is a schematic direction cue, NOT physiological conduction speed.
-      const period=3600, travelPart=0.79;
+      const period=4200, travelPart=0.81;
       const phase=(now%period)/period;
       routePulseGroups.forEach(state=>{
         const enabled=currentImpulseLabels.includes(state.label) &&
-          (req.hemisphere==='both'||req.hemisphere===state.side);
+          nativeTractSideAllowed(state.label,state.side,req.hemisphere);
         const active=enabled && phase<travelPart;
-        state.strength.value=active?0.95:0;
-        if(active) state.center.value=phase/travelPart;
+        const t=phase/travelPart;
+        state.strength.value=active?1.95*Math.min(1,t/.045,(1-t)/.045):0;
+        if(active) state.center.value=t;
       });
     }
 
@@ -461,13 +661,45 @@
     const axialStep=()=>Math.max(0,Math.min(100,Math.round(axial.fraction*100)));
     // Shared absolute Y-coordinate for 3D plane, brain atlas and cervical cord.
     // 0=caudal end of displayed cervical segment, 100=upper cerebral cortex.
-    const axialRequestedY=()=>axial.min+(axial.max-axial.min)*axialStep()/100;
-    const axialBrainStep=()=>Math.max(0,Math.min(100,Math.round(
+    const activeMin=()=>mode2AxialEnabled&&mode2LowerCord?(mode2LowerCord.bottomY-axial.sourceCenter.y)*axial.modelScale:axial.min;
+    const axialRequestedY=()=>activeMin()+(axial.max-activeMin())*(mode2AxialEnabled?axial.fraction:axialStep()/100);
+    const axialBrainStep=()=>activeMode2Level()?.brainStep ?? Math.max(0,Math.min(100,Math.round(
       (axialRequestedY()-axial.brainMin)/(axial.max-axial.brainMin)*100)));
     // Use the EXACT stored level of the selected cerebral slice for the 3D guide.
     // Without this snapping, nearest-slice selection introduces a small Y offset.
-    const axialLevelY=()=>axialRequestedY()<axial.brainMin ? axialRequestedY() :
-      axial.brainMin+(axial.max-axial.brainMin)*axialBrainStep()/100;
+    function activeMode2Level(){
+      if(!mode2AxialEnabled||!loaded)return null;
+      const levels=getMode2SectionLevels();
+      return levels.reduce((best,item)=>!best||Math.abs(item.percent-axial.fraction*100)<
+        Math.abs(best.percent-axial.fraction*100)?item:best,null);
+    }
+    const axialIsCord=()=>{const level=activeMode2Level();return level?level.part==='cord':axialRequestedY()<axial.brainMin;};
+    const axialLevelY=()=>{
+      const level=activeMode2Level();
+      if(Number.isFinite(level?.sourceY))return (level.sourceY-axial.sourceCenter.y)*axial.modelScale;
+      return axialIsCord()?axialRequestedY():axial.brainMin+(axial.max-axial.brainMin)*axialBrainStep()/100;
+    };
+    const mode2GuidePoint=new T.Vector3();
+    let mode2GuideVisible=false,lastMode2Guide='';
+    function paintMode2Guide(){
+      let d='';
+      if(mode2AxialEnabled&&mode2GuideVisible&&axial.canvas&&camera.aspect>0&&!renderer.xr.isPresenting){
+        camera.updateMatrixWorld();
+        const g=axialRing,p=g.position,rx=g.scale.x,rz=g.scale.y;
+        const coords=[];
+        // Project the same ring independently of the static WebGL layer.
+        for(let i=0;i<64;i++){
+          const t=i*Math.PI/32;
+          mode2GuidePoint.set(p.x+rx*Math.cos(t),p.y,p.z+rz*Math.sin(t));
+          mode2GuidePoint.applyMatrix4(root.matrixWorld).project(camera);
+          const {x,y,z}=mode2GuidePoint;
+          if(!Number.isFinite(x)||!Number.isFinite(y)||z< -1||z>1){coords.length=0;break;}
+          coords.push(Math.round(500+500*x)+','+Math.round(500-500*y));
+        }
+        if(coords.length)d='M'+coords.join('L')+'Z';
+      }
+      if(d!==lastMode2Guide){lastMode2Guide=d;opts.onMode2Guide?.(d);}
+    }
     function placeAxialGuide(){
       if(!axial.spatialReady||axial.coordinateMismatch)return;
       // The transverse-slice guide is ALWAYS bilateral, even when only one
@@ -475,20 +707,38 @@
       // the complete left+right anatomical section; never shrink or move the
       // 3D guide to fit the currently visible hemisphere.
       const bilateralExtents=AX_INTERSECTION_EXTENTS.both;
-      const level=axialLevelY();
+      const selected=activeMode2Level(),isCord=axialIsCord();
+      // The old reference brain images were exchanged for a distinct MRI
+      // atlas. Its ordinal slice index cannot place the ring in this GLB.
+      // Derive a calibrated model height from the actual reference z.
+      const corrected=selected?.part==='brain'&&!selected.junction?window.Mode2GuideMap?.stepAt(selected.referenceZ):null;
+      const guideStep=corrected??(selected?.junction?(axialLevelY()-axial.brainMin)/(axial.max-axial.brainMin)*100:axialBrainStep());
+      const level=Number.isFinite(corrected)?axial.brainMin+
+        (axial.max-axial.brainMin)*guideStep/100:axialLevelY();
       const sourceY=level/axial.modelScale+axial.sourceCenter.y;
-      const cordSection=level<axial.brainMin && spinal && spinalWant ? spinal.getSectionAt(sourceY) : null;
-      const section=cordSection ? [cordSection.x-cordSection.rx,cordSection.x+cordSection.rx,
-        cordSection.z-cordSection.rz,cordSection.z+cordSection.rz] :
-        (level>=axial.brainMin ? bilateralExtents[axialBrainStep()] : null);
-      if(!section){axialDisc.visible=axialRing.visible=false;return;}
-      axialDisc.visible=axialRing.visible=!!axial.canvas;
+      const cordSection=isCord && spinal && (spinalWant||mode2AxialEnabled) ? (selected?.lower?mode2LowerCord?.get(sourceY):spinal.getSectionAt(sourceY)) : null;
+      let section=null;
+      if(cordSection){
+        section=[cordSection.x-cordSection.rx,cordSection.x+cordSection.rx,
+          cordSection.z-cordSection.rz,cordSection.z+cordSection.rz];
+      }else if(!isCord){
+        const low=bilateralExtents[Math.max(0,Math.floor(guideStep))],high=bilateralExtents[Math.max(0,Math.ceil(guideStep))];
+        const weight=guideStep-Math.floor(guideStep);
+        section=low&&high?low.map((x,i)=>x+(high[i]-x)*weight):low||high||null;
+      }
+      if(mode2AxialEnabled){
+        dom.dataset.guide=(isCord?'cord':guideStep.toFixed(2));
+        dom.dataset.guideY=sourceY.toFixed(6);
+      }
+      mode2GuideVisible=!!section;
+      if(!section){axialDisc.visible=axialRing.visible=false;paintMode2Guide();return;}
+      axialDisc.visible=axialRing.visible=!!axial.canvas&&(!mode2AxialEnabled||renderer.xr.isPresenting);
       const [minX,maxX,minZ,maxZ]=section,c=axial.sourceCenter,k=axial.modelScale;
       // In the real scene the glTF is centered, uniformly scaled, then rotated
       // 180 degrees about Y. The guide must apply that SAME affine transform.
       const px=-((minX+maxX)/2-c.x)*k;
       const pz=-((minZ+maxZ)/2-c.z)*k;
-      const py=axialLevelY();
+      const py=level;
       const rx=Math.max(0.001,(maxX-minX)*k*.5);
       const rz=Math.max(0.001,(maxZ-minZ)*k*.5);
       for(const guide of [axialDisc,axialRing]){
@@ -496,23 +746,35 @@
         // Scale in the geometry's XY axes; rotation.x maps the local Y to Z.
         guide.scale.set(rx,rz,1);
       }
+      paintMode2Guide();
     }
     function setAxialSlice(fraction){
-      const step=Math.max(0,Math.min(100,Math.round((Number(fraction)||0)*100)));
-      axial.fraction=step/100; // exact same 1-of-101 level for image AND guide
+      const step=Math.max(0,Math.min(100,(Number(fraction)||0)*100));
+      const next=(mode2AxialEnabled?step:Math.round(step))/100;
+      if(mode2AxialEnabled&&Math.abs(next-axial.fraction)>1e-5){
+        mode2ScrubUntil=performance.now()+170;
+      }
+      axial.fraction=next;
       placeAxialGuide();
       scheduleAxial();
     }
-    function setAxialCanvas(canvasElement){
-      axial.canvas=canvasElement||null;
+    const axialResize=new ResizeObserver(scheduleAxial);
+    let onCordLegend=null,cordLegendKey='',onAxialTerritories=null,axialTerritoryKey='';
+    function setAxialCanvas(canvasElement,reportCordLegend,reportAxialTerritories){
+      if(reportAxialTerritories!==onAxialTerritories){onAxialTerritories=reportAxialTerritories;axialTerritoryKey='';}
+      if(reportCordLegend!==onCordLegend){onCordLegend=reportCordLegend;cordLegendKey='';}
+      if(axial.canvas!==canvasElement){
+        axialResize.disconnect();
+        axial.canvas=canvasElement||null;
+        if(axial.canvas)axialResize.observe(axial.canvas);
+      }
       // Never show a guide ring before the real specimen is registered.
       axialDisc.visible=axialRing.visible=!!axial.canvas && axial.spatialReady && !axial.coordinateMismatch;
       placeAxialGuide();
       scheduleAxial();
     }
     function scheduleAxial(){
-      if(axial.redrawHandle)cancelAnimationFrame(axial.redrawHandle);
-      if(axial.canvas)axial.redrawHandle=requestAnimationFrame(()=>{
+      if(axial.canvas&&!axial.redrawHandle)axial.redrawHandle=requestAnimationFrame(()=>{
         axial.redrawHandle=0;renderAxial();
       });
     }
@@ -529,13 +791,63 @@
       };
       img.src='data:image/png;base64,'+AX_DATA.rows[row];
     }
+    let mode2Quick=null;
+    function needMode2Quick(){
+      if(mode2Quick)return;
+      const img=new Image();
+      const slot={img,ready:false};mode2Quick=slot;
+      img.onload=()=>{slot.ready=true;scheduleAxial();};
+      img.src='mode2_reference_assets/quick.png?v=25';
+    }
+    function needMode2Row(row){
+      if(row<0||row>16)return null;
+      let slot=mode2Rows.get(row);
+      if(slot){mode2Rows.delete(row);mode2Rows.set(row,slot);return slot;}
+      const img=new Image();
+      slot={img,ready:false,error:false};
+      mode2Rows.set(row,slot);
+      if(mode2Rows.size>5)mode2Rows.delete(mode2Rows.keys().next().value);
+      img.onload=()=>{
+        slot.ready=true;
+        if(window.Mode2Reference?.frames?.[axialBrainStep()]?.[0]===row)scheduleAxial();
+      };
+      img.onerror=()=>{slot.error=true;scheduleAxial();};
+      img.src='mode2_reference_assets/'+row+'.png?v=25';
+      return slot;
+    }
+    function needMode2Labels(row){
+      if(mode2LabelRows.has(row))return mode2LabelRows.get(row);
+      const img=new Image(),slot={img,ready:false};
+      mode2LabelRows.set(row,slot);
+      if(mode2LabelRows.size>5)mode2LabelRows.delete(mode2LabelRows.keys().next().value);
+      img.onload=()=>{slot.ready=true;if(window.Mode2Reference?.frames?.[axialBrainStep()]?.[0]===row)scheduleAxial();};
+      img.src='mode2_reference_assets/'+row+'-labels.png?v=25';
+      return slot;
+    }
+    const idScratch=document.createElement('canvas');
+    idScratch.width=idScratch.height=AX_SZ;
+    const idContext=idScratch.getContext('2d',{willReadFrequently:true});
+    function getMode2Ids(step){
+      if(mode2Ids.has(step))return mode2Ids.get(step);
+      const meta=window.Mode2Reference,frame=meta?.frames[step];
+      if(!frame)return null;
+      const [row,sx,x,y,w,h]=frame,slot=needMode2Labels(row);
+      if(!slot.ready)return null;
+      idContext.clearRect(0,0,AX_SZ,AX_SZ);
+      idContext.drawImage(slot.img,sx/3,0,w,h,x,y,w,h);
+      const raw=idContext.getImageData(0,0,AX_SZ,AX_SZ).data, ids=new Uint8Array(AX_SZ*AX_SZ),wmIds=new Uint8Array(AX_SZ*AX_SZ);
+      for(let i=0;i<ids.length;i++){ids[i]=raw[i*4];wmIds[i]=raw[i*4+1];}
+      const labels={ids,wmIds};
+      mode2Ids.set(step,labels);
+      if(mode2Ids.size>8)mode2Ids.delete(mode2Ids.keys().next().value);
+      return labels;
+    }
     // v0.4I: remove ONLY tiny, fully enclosed background gaps in the 2D
     // presentation mask. Never touch the 3D mesh, axial coordinate mapping,
     // large cavities or independently labeled structures (e.g. ventricles).
-    function fillTinyAxialVoids(ids, width, height) {
+    function fillTinyAxialVoids(ids, width, height, maxArea=12, agreement=.75) {
       const seen = new Uint8Array(ids.length);
       const queue = new Int32Array(ids.length);
-      const maxArea = 12;
       for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
           const start = y * width + x;
@@ -569,7 +881,7 @@
           }
           // At least 75% of the neighboring tissue must agree. Otherwise
           // this may be a true sulcus, a ventricular margin, or a junction.
-          if (best && votes / boundary >= 0.75) {
+          if (best && votes / boundary >= agreement) {
             for (let k = 0; k < tail; k++) ids[queue[k]] = best;
           }
         }
@@ -589,9 +901,8 @@
       const colored=c.createImageData(AX_SZ,AX_SZ);
       const ids=new Uint8Array(AX_SZ*AX_SZ);
       for (let i=0; i<ids.length; i++) ids[i]=raw.data[i*4]||0;
-      // Conservative cleanup on the requested image only; keep original
-      // anatomical masks and their spatial calibration unchanged.
-      fillTinyAxialVoids(ids, AX_SZ, AX_SZ);
+      // Preserve the atlas IDs (including gaps) in Mode 2.
+      if(!mode2AxialEnabled)fillTinyAxialVoids(ids, AX_SZ, AX_SZ);
       const pal=AX_COLORS.map(h=>{
         const n=parseInt(h.slice(1),16);return [(n>>16)&255,(n>>8)&255,n&255];
       });
@@ -643,6 +954,121 @@
       }
       return 1;
     }
+    // MRI uses a millimetre grid; the GLB and its derived neck use model
+    // metres. Share the screen field, without treating their voxels as aligned.
+    function lowerAxisProjection(w,h){
+      if(!spinal||!window.Mode2Reference)return null;
+      const fit=window.Mode2AxialSmooth.fit(window.Mode2Reference.field,AX_SZ,w,h);
+      const scale=1000*fit.scale,meshCenter=spinal.anchor.z;
+      return {scale,x:x=>fit.dx+(128+x*1000)*fit.scale,
+        z:z=>fit.dy+(153-(z-meshCenter)*1000)*fit.scale};
+    }
+    function drawMainOrientation(ctx,w,h){
+      ctx.save();ctx.fillStyle='#e8f3fc';ctx.textAlign='center';ctx.font='700 12px system-ui';
+      for(const [label,x,y] of [['A',w/2,16],['P',w/2,h-8],['R',13,h/2+4],['L',w-13,h/2+4]])ctx.fillText(label,x,y);
+      ctx.restore();
+    }
+    function insetSlot(w,h,limit){
+      const x=21,y=24,width=w-42,height=Math.min(Math.floor(h*.62),Math.floor(limit-y-10));
+      return width>=110&&height>=90?{x,y,width,height}:null;
+    }
+    function paintInset(ctx,slot,title){
+      const {x,y,width,height}=slot;
+      ctx.fillStyle='#182739';ctx.fillRect(x,y,width,height);
+      ctx.lineWidth=1;ctx.strokeStyle='#46657e';ctx.strokeRect(x+.5,y+.5,width-1,height-1);
+      ctx.textAlign='left';ctx.fillStyle='#dce9f4';ctx.font='600 11px system-ui';
+      ctx.fillText(title,x+10,y+16);
+    }
+    function drawNativeAtReference(ctx,w,h,z,opts={}){
+      const guide=window.Mode2GuideMap?.stepAt(z);
+      if(!mode2BrainstemStudy||(!Number.isFinite(guide)&&!Number.isFinite(opts.sourceY)))return null;
+      const y=opts.sourceY??((axial.brainMin+(axial.max-axial.brainMin)*guide/100)/axial.modelScale+axial.sourceCenter.y);
+      const hits=mode2?.getBrainstemSectionCrossingsAtY?.(y);
+      return mode2BrainstemStudy.draw(ctx,w,h,y,hits,'both',mode2Selection,
+        (label,side)=>nativeTractSideAllowed(label,side,req.hemisphere),
+        (opts.study||(opts.medullaInset?'stem':z>=-8?'whole':mode2Selection.some(x=>['Dorsal spinocerebellar tract','Ventral spinocerebellar tract','Dentatorubrothalamic tract'].includes(x))&&!opts.projection?'posterior':'stem')),{...opts,referenceZ:z});
+    }
+    function makeMedullaInset(ctx,w,h,labels,fit,z){
+      if(!labels?.ids||!mode2BrainstemStudy)return null;
+      let top=AX_SZ,hasMedulla=false;
+      for(let y=0;y<AX_SZ;y++){
+        let content=0;
+        for(let x=0;x<AX_SZ;x++){
+          const id=labels.ids[y*AX_SZ+x];
+          if(id===6)hasMedulla=true;
+          if(id>=1&&id<=16)content++;
+        }
+        if(content>=4)top=Math.min(top,y);
+      }
+      if(!hasMedulla||top===AX_SZ)return null;
+      // Preserve all visible tissue in the unscaled lower view, not only
+      // the brainstem label. Lateral fragments may be more anterior.
+      const slot=insetSlot(w,h,fit.dy+(top-3)*fit.scale);
+      if(!slot)return null;
+      paintInset(ctx,slot,'延髄の拡大');
+      const x=slot.x+4,y=slot.y+21,width=slot.width-8,height=slot.height-26;
+      ctx.save();ctx.beginPath();ctx.rect(x,y,width,height);ctx.clip();ctx.translate(x,y);
+      const result=drawNativeAtReference(ctx,width,height,z,{medullaInset:true,limitToMedulla:true});
+      ctx.restore();
+      if(!result){
+        ctx.font='11px system-ui';ctx.fillStyle='#bed2e4';ctx.textAlign='center';
+        ctx.fillText('この高さでは延髄のモデル断面を表示できません',x+width/2,y+height/2);
+      }
+      return {slot,x,y,width,height,result};
+    }
+    function frameForCord(part,projection){
+      const polygon=part.outline.map(([x,z])=>[projection.x(x),projection.z(z)]);
+      const outline=new Path2D();polygon.forEach(([x,y],i)=>outline[i?'lineTo':'moveTo'](x,y));outline.closePath();
+      const xs=polygon.map(p=>p[0]),ys=polygon.map(p=>p[1]);
+      const lx=Math.min(...xs),rx=Math.max(...xs),ty=Math.min(...ys),by=Math.max(...ys);
+      return {cx:(lx+rx)/2,cy:(ty+by)/2,displayWidth:rx-lx,displayHeight:by-ty,outline};
+    }
+    let lowerZoomBounds=null;
+    function maximumMedullaSize(){
+      if(lowerZoomBounds)return lowerZoomBounds;
+      let dx=.019,dz=.017;
+      if(spinal&&mode2BrainstemStudy){
+        const hi=spinal.sourceBounds.max.y;
+        for(let i=0;i<=16;i++){
+          const y=spinal.topY+(hi-spinal.topY)*i/16;
+          const p=mode2BrainstemStudy.frame(y).find(n=>n.id===196)?.shapes.filter(q=>q.closed).flatMap(q=>q.path);
+          if(!p?.length)continue;
+          const xs=p.map(a=>a[0]),zs=p.map(a=>a[1]);
+          dx=Math.max(dx,Math.max(...xs)-Math.min(...xs));dz=Math.max(dz,Math.max(...zs)-Math.min(...zs));
+        }
+      }
+      return lowerZoomBounds={x:dx+.0015,z:dz+.0015};
+    }
+    function lowerInset(ctx,w,h,centerZ,render,title='拡大断面 · 延髄を基準に固定'){
+      // Same aperture and zoom everywhere, not fitted to the selected contour.
+      const main=lowerAxisProjection(w,h);
+      const b=maximumMedullaSize();
+      const slot=insetSlot(w,h,main?Math.min(h*.66,main.z(spinal.anchor.z+.016)):h*.56);
+      if(!slot)return null;
+      paintInset(ctx,slot,title);
+      const x=slot.x+5,y=slot.y+22,width=slot.width-10,height=slot.height-27;
+      const scale=Math.min((width-6)/b.x,(height-5)/b.z);
+      if(!(scale>0))return null;
+      const projection={scale,x:x=>width/2+x*scale,z:z=>height/2-(z-centerZ)*scale};
+      ctx.save();ctx.beginPath();ctx.rect(x,y,width,height);ctx.clip();ctx.translate(x,y);
+      const detail=render(width,height,projection);
+      ctx.restore();
+      return {x,y,width,height,slot,detail};
+    }
+    let cordRootsOn=true,cordRootTimer=0;
+    function setMode2CordRoots(on){
+      cordRootsOn=!!on;
+      if(!cordRootsOn&&cordRootTimer){clearTimeout(cordRootTimer);cordRootTimer=0;}
+      scheduleAxial();
+    }
+    function cordRootPulse(){
+      if(!cordRootsOn||document.hidden||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return null;
+      if(!cordRootTimer)cordRootTimer=setTimeout(()=>{
+        cordRootTimer=0;
+        if(!document.hidden&&cordRootsOn&&mode2AxialEnabled&&activeMode2Level()?.part==='cord')scheduleAxial();
+      },90);
+      return performance.now()/1700%1;
+    }
     function drawCervicalAxial(ctx,w,h,sourceY){
       axial.viewRect=null;axial.markerHits=[];
       const part=spinal && spinal.getSectionAt(sourceY);
@@ -659,9 +1085,7 @@
       const progress=cervicalProgress(part.t);
       // The discrete Mode 2 level is authoritative: percentage rounding must
       // not silently swap a selected C8 slice back to C7.
-      const snapped=mode2AxialEnabled ? getMode2SectionLevels().reduce((best,item)=>
-        Math.abs(item.percent-axial.fraction*100)<Math.abs(best.percent-axial.fraction*100)?item:best,
-        getMode2SectionLevels()[0]||{percent:0}) : null;
+      const snapped=activeMode2Level();
       const seg=snapped?.part==='cord' ? snapped.segment : undefined;
       // A colored PAM50 white-matter mask describes the WHOLE tract territory.
       // The selected 3D centerline is a single exemplar fiber, shown separately
@@ -671,17 +1095,68 @@
       // v0.10G: source of truth is the 3D renderer's hemisphere selection.
       // Do not let a stale React effect keep the atlas in bilateral mode.
       const showSelectedCST=mode2AxialEnabled && mode2Selection.includes('Corticospinal tract');
-      anatomy.setCSTOriginSide?.(req.hemisphere);
+      anatomy.setCSTOriginSide?.(mode2AxialEnabled?'left':req.hemisphere);
+      anatomy.setStudyTracks?.(mode2AxialEnabled?mode2Selection:[]);
       anatomy.setMode2CSTFocus?.(showSelectedCST);
-      const fiberHits=(showSelectedCST && mode2?.getSectionMarkersAtY)
-        ? mode2.getSectionMarkersAtY(sourceY).filter(hit=>hit.id==='Corticospinal tract' &&
-          (req.hemisphere==='both'||hit.side===req.hemisphere))
+      const fiberHits=(mode2AxialEnabled && mode2?.getSectionMarkersAtY)
+        ? mode2.getSectionMarkersAtY(sourceY).filter(hit=>(showSelectedCST||hit.id!=='Corticospinal tract') &&
+          (hit.teaching||hit.side==='left'))
         : [];
-      const view=anatomy.renderCanvas(ctx,w,h,progress,seg,{fiberHits});
-      ctx.fillStyle='#d6e5ef';ctx.font='600 12px system-ui';
-      ctx.fillText(view.section.segment+'髄節付近 — 頸髄横断面',12,22);
-      ctx.font='10px system-ui';ctx.fillStyle='#a6b9cc';
-      ctx.fillText('PAM50髄節代表断面・3Dとの位置登録は未完了',12,40);
+      const projection=mode2AxialEnabled?lowerAxisProjection(w,h):null;
+      const frame=projection?frameForCord(part,projection):null;
+      const teachingHits=mode2AxialEnabled?(mode2?.textbookHits(sourceY)||[]):[];
+      const regularHits=fiberHits.filter(x=>!x.teaching);
+      const symbols=window.Mode2SliceSymbols;
+      const primary=window.Mode2Pathways?.PATHWAYS.find(v=>v.id==='Corticospinal tract');
+      function drawMarkers(items,p,view,ww,hh,numbered) {
+        const review=window.Mode2CordSectionReview;
+        const points=items.flatMap(t=>{
+          const raw={...t,x:(p.x(t.x)-view.offsetX)/view.scale,y:(p.z(t.z)-view.offsetY)/view.scaleY};
+          const placed=review&&view.section?.segment?review.fix(raw,view.section.segment):null;
+          if(!placed)return [];
+          const x=view.offsetX+placed.x*view.scale,y=view.offsetY+placed.y*view.scaleY;
+          if(view.screenOutline){
+            ctx.save();ctx.resetTransform();const inside=ctx.isPointInPath(view.screenOutline,x,y);ctx.restore();
+            if(!inside)return [];
+          }
+          return [{...placed,subtitle:placed.region,routeId:t.id,x,y,radius:7,number:symbols.number(t.id)}];
+        });
+        if(showSelectedCST&&primary)for(const [x,y] of Object.values(view.fiberMarkers||{})){
+          points.push({...primary,routeId:primary.id,number:symbols.number(primary.id),
+            x:view.offsetX+x*view.scale,y:view.offsetY+y*view.scaleY,radius:7,
+            description:'PAM50の側索内で示した交叉主成分の代表位置です。'});
+        }
+        return {points,hits:symbols.draw(ctx,points,ww,hh,numbered)};
+      }
+      const view=anatomy.renderCanvas(ctx,w,h,progress,seg,{fiberHits:regularHits,uniformMarkers:mode2AxialEnabled,study:mode2AxialEnabled,frame,hideOrientation:mode2AxialEnabled});
+      if(projection&&symbols){
+        const main=drawMarkers(teachingHits,projection,view,w,h,false);
+        axial.markerHits.push(...main.hits);
+        axial.canvas.dataset.teachingHits=main.points.length;
+        if(frame)view.cordDetail=lowerInset(ctx,w,h,part.z,(width,height,p)=>{
+          const a=anatomy.renderCanvas(ctx,width,height,progress,seg,
+            {fiberHits:regularHits,uniformMarkers:true,study:true,frame:frameForCord(part,p),hideScale:true,hideOrientation:true});
+          if(cordRootsOn)a.rootPaths=window.Mode2CordRoots?.paint(ctx,a,width,height,cordRootPulse(),showSelectedCST);
+          a.teachingDots=drawMarkers(teachingHits,p,a,width,height,true).hits;return a;
+        },cordRootsOn?'拡大断面 · 脊髄の出入り':'拡大断面 · 延髄を基準に固定');
+        if(!view.cordDetail){
+          if(cordRootsOn)view.rootPaths=window.Mode2CordRoots?.paint(ctx,view,w,h,cordRootPulse(),showSelectedCST);
+          axial.markerHits.splice(0,axial.markerHits.length,...symbols.draw(ctx,main.points,w,h,true));
+        }
+        const distinct=[...new Map(main.points.map(x=>[x.routeId,x])).values()].sort((a,b)=>a.number-b.number);
+        updateCordLegend(distinct);
+        axial.canvas.dataset.numberedRoutes=distinct.map(x=>x.number).join(',');
+        const rootPaths=view.rootPaths||view.cordDetail?.detail?.rootPaths;
+        if(rootPaths)axial.canvas.dataset.cordRoots=rootPaths.s?'後根・前根':'前根';
+        if(rootPaths?.cst)axial.canvas.dataset.cordSynapse='外側皮質脊髄路 → 前角';
+      }
+      if(mode2AxialEnabled)drawMainOrientation(ctx,w,h);
+      if(!mode2AxialEnabled){
+        ctx.fillStyle='#d6e5ef';ctx.font='600 12px system-ui';
+        ctx.fillText(view.section.segment+'髄節付近 — 頸髄横断面',12,22);
+        ctx.font='10px system-ui';ctx.fillStyle='#a6b9cc';
+        ctx.fillText('PAM50髄節代表断面・3Dとの位置登録は未完了',12,40);
+      }
       axial.viewRect={spinal:true,part,...view};
       // Mode 2: 2D positions are projected from intersections with the SAME
       // supplemental 3D tube centerlines; they are not separately invented dots.
@@ -697,11 +1172,79 @@
         }
       }
     }
+    function updateCordLegend(rows){
+      const key=rows.map(r=>r.routeId).join('|');
+      if(key===cordLegendKey)return;
+      cordLegendKey=key;onCordLegend?.(rows.map(({routeId,number,ja,en,color})=>({routeId,number,ja,en,color})));
+    }
+    function updateAxialTerritories(ids){
+      const key=ids.join('・');
+      if(key===axialTerritoryKey)return;
+      axialTerritoryKey=key;onAxialTerritories?.(key);
+    }
+    let sectionColorCanvas=null;
+    function drawSectionColor(ctx,box,labels,z,sourceY){
+      if(!mode2AxialEnabled||!labels?.ids||(!lesionSelection&&!territorySelection.length))return null;
+      const vascular=(territorySelection.length||lesionSelection)?window.Mode2VascularAtlas?.plane(z):null;
+      const vascularAtlas=window.Mode2Territories;
+      const arteries=vascularAtlas?.TERRITORIES||[];
+      const chosen=arteries.map(a=>territorySelection.includes(a.id));
+      const lesion=mode2Lesions?.section?.({sourceY,z,labels,vascular});
+      const les=lesion&&{...lesion,name:window.Mode2Lesions?.CASES.find(a=>a.id===lesionSelection)?.ja};
+      if((!vascular||!chosen.some(Boolean)||territoryOpacity<=0)&&!les)return null;
+      sectionColorCanvas??=Object.assign(document.createElement('canvas'),{width:AX_SZ,height:AX_SZ});
+      const sc=sectionColorCanvas.getContext('2d');
+      const image=sc.createImageData(AX_SZ,AX_SZ),data=image.data;
+      const color=s=>[parseInt(s.slice(1,3),16),parseInt(s.slice(3,5),16),parseInt(s.slice(5,7),16)];
+      const colors=arteries.map(a=>color(a.color)),lb=les&&color(les.color);
+      const vascularVisible=new Uint8Array(AX_SZ*AX_SZ),vascularIds=new Set();
+      let lesionPx=0;
+      for(let j=0;j<AX_SZ*AX_SZ;j++){
+        const x=j%AX_SZ,t=labels.ids[j],vs=vascular?.[j]||0;
+        const allowed=vs&&vascularAtlas?.canPaintCerebralTerritory(t,labels.wmIds?.[j]);
+        const ok=allowed&&vs>0&&chosen[vs-1]&&territoryOpacity>0&&
+          (territorySide==='both'||(territorySide==='left'?x>=128:x<128));
+        const va=ok?territoryOpacity:0,la=les?.mask[j]/255||0;
+        const a=la+va*(1-la);
+        if(!a)continue;
+        if(ok){vascularVisible[j]=vs;vascularIds.add(arteries[vs-1].id);}
+        if(la)lesionPx++;
+        for(let k=0;k<3;k++)data[j*4+k]=((ok?colors[vs-1][k]*va:0)*(1-la)+(lb?lb[k]*la:0))/a;
+        data[j*4+3]=a*255;
+      }
+      sc.putImageData(image,0,0);
+      ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(sectionColorCanvas,box.dx,box.dy,box.size,box.size);ctx.restore();
+      return {vascularVisible,vascularIds:[...vascularIds],les,lesionPx};
+    }
     function renderAxial(){
       const cv=axial.canvas;if(!cv)return;
       const rect=cv.getBoundingClientRect();
       const w=Math.floor(rect.width),h=Math.floor(rect.height);
       if(w<20||h<20)return;
+      const isCord=axialIsCord(),step=axialBrainStep();
+      if(!isCord){updateCordLegend([]);delete cv.dataset.numberedRoutes;}
+      const activeLevel=activeMode2Level();
+      const lowerModel=!!activeLevel?.junction;
+      const medullaMain=!lowerModel&&window.Mode2GuideMap?.regionAt(activeLevel?.referenceZ)?.id==='medulla';
+      const sy=activeLevel?.sourceY;
+      const useNative=mode2AxialEnabled&&!isCord&&lowerModel&&mode2BrainstemStudy;
+      if(isCord||useNative||!mode2AxialEnabled)updateAxialTerritories([]);
+      cv.dataset.sectionBasis=useNative?'junction':isCord?'cord':'original';
+
+      const assets=mode2AxialEnabled&&!isCord&&!useNative ? window.Mode2Reference : null;
+      const image=assets?.frames[step], rowImage=image?needMode2Row(image[0]):null;
+      const hasQuick=!!assets&&step<101;
+      if(hasQuick)needMode2Quick();
+      if(rowImage&&!rowImage.ready&&!rowImage.error&&!(hasQuick&&mode2Quick?.ready)){
+        updateAxialTerritories([]);cv.dataset.loading='true';axial.viewRect=null;axial.markerHits=[];return;
+      }
+      delete cv.dataset.axialTerritories;delete cv.dataset.axialTerritoryOpacity;delete cv.dataset.axialLesion;delete cv.dataset.lesionPixels;
+      delete cv.dataset.loading;delete cv.dataset.teachingHits;delete cv.dataset.brainRoutes;delete cv.dataset.autoInset;delete cv.dataset.crusLabel;delete cv.dataset.deepNuclei;delete cv.dataset.cordRoots;delete cv.dataset.cordSynapse;
+      if(image){
+        if(rowImage?.ready){needMode2Row(image[0]-1);needMode2Row(image[0]+1);}
+        needMode2Labels(image[0]); // exact labels from the same atlas plane
+      }
+      if(mode2AxialEnabled)mode2Draws++;
       const dpr=Math.min(2,window.devicePixelRatio||1);
       if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){
         cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
@@ -709,49 +1252,140 @@
       const ctx=cv.getContext('2d');if(!ctx)return;
       ctx.setTransform(dpr,0,0,dpr,0,0);
       ctx.fillStyle=AX_COLORS[0];ctx.fillRect(0,0,w,h);
+      if(mode2AxialEnabled&&!isCord&&!assets&&!useNative){
+        axial.viewRect=null;axial.markerHits=[];
+        ctx.fillStyle='#d3e3f1';ctx.font='12px system-ui';
+        ctx.fillText('参照断面データを読み込めません',12,h/2);return;
+      }
       if(axial.coordinateMismatch){
         ctx.font='12px system-ui';ctx.fillStyle='#ffc1a8';
         ctx.fillText('3Dモデルと断面データの座標が一致しません',12,h/2);
         return;
       }
+      if(useNative){
+        const fixed=lowerModel||medullaMain;
+        const posterior=mode2Selection.some(x=>['Dorsal spinocerebellar tract','Ventral spinocerebellar tract','Dentatorubrothalamic tract'].includes(x));
+        const result=drawNativeAtReference(ctx,w,h,activeLevel?.referenceZ,{sourceY:sy,...(fixed?{projection:lowerAxisProjection(w,h),study:posterior&&!lowerModel?'posterior':'stem'}:{})});
+        cv.dataset.teachingHits=result?.dots.filter(d=>d.routeId).length||0;
+        axial.markerHits=[];axial.viewRect={mode2Native:true,result};
+        if((lowerModel||medullaMain)&&result&&spinal){
+          const outline=mode2BrainstemStudy.frame(activeLevel.sourceY).find(x=>x.id===196)?.shapes.filter(q=>q.closed).flatMap(q=>q.path.map(p=>p[1]))||[];
+          const center=outline.length?(Math.min(...outline)+Math.max(...outline))/2:spinal.anchor.z;
+          const inset=lowerInset(ctx,w,h,center,(ww,hh,projection)=>drawNativeAtReference(ctx,ww,hh,activeLevel.referenceZ,{sourceY:activeLevel.sourceY,projection,study:'stem',limitToMedulla:true}),'延髄の拡大');
+          if(inset){axial.viewRect.medullaDetail={...inset,result:inset.detail};cv.dataset.autoInset="medulla";}
+        }
+        if(!result){
+          ctx.fillStyle='#d3e3f1';ctx.font='12px system-ui';
+          ctx.fillText('この高さで表示できるモデル断面はありません',12,h/2);
+        }
+        drawMainOrientation(ctx,w,h);
+        return;
+      }
       // Below the original GLB bounds, draw a transverse spinal section
       // using the SAME sourceY that places the 3D horizontal guide.
-      if(axialLevelY()<axial.brainMin){
-        if(!spinalWant){
+      if(isCord){
+        if(!spinalWant&&!mode2AxialEnabled){
           ctx.fillStyle='#b6c6d8';ctx.font='12px system-ui';
           ctx.fillText('頸髄モデルが非表示です',12,h/2);
           axial.viewRect=null;axial.markerHits=[];
           return;
         }
         const sourceY=axialLevelY()/axial.modelScale+axial.sourceCenter.y;
+        if(activeLevel?.lower&&mode2LowerCord){
+          const part=mode2LowerCord.get(sourceY), projection=lowerAxisProjection(w,h);
+          if(part&&projection){
+            const hits=mode2?.textbookHits(sourceY)||[];
+            const result=window.Mode2Teaching.drawLower(ctx,w,h,part,projection,hits);
+            const inset=lowerInset(ctx,w,h,part.z,(ww,hh,p)=>window.Mode2Teaching.drawLower(ctx,ww,hh,part,p,hits));
+            cv.dataset.teachingHits=String(hits.length);axial.markerHits=result.dots;
+            axial.viewRect={mode2Native:true,result,...(inset?{medullaDetail:{...inset,result:inset.detail}}:{})};
+            drawMainOrientation(ctx,w,h);return;
+          }
+        }
         drawCervicalAxial(ctx,w,h,sourceY);
         return;
       }
-      const step=axialBrainStep(),row=Math.floor(step/10),col=step%10;
-      const size=Math.min(w,h),dx=(w-size)/2,dy=(h-size)/2;
-      axial.viewRect={dx,dy,size,row,col,step};
-      axial.markerHits=[];
-      let slice=null;
-      try {slice=getAxialSlice(step);} catch(err){
-        axial.rowErrors[row]='断面描画の処理に失敗しました';
-        console.error('[Axial v0.4D]',err);
-      }
-      if(!slice){
-        ctx.font='12px system-ui';ctx.fillStyle='#b6c6d8';
-        ctx.fillText(axial.rowErrors[row]||'断面画像を準備中…',12,h/2);
-        return;
-      }
-      ctx.imageSmoothingEnabled=true;
-      let axialPresentation=slice.canvas;
-      if(mode2AxialEnabled && window.Mode2AxialSmooth?.render){
-        if(!mode2SmoothCache.has(step)){
-          mode2SmoothCache.set(step,window.Mode2AxialSmooth.render(slice.ids,AX_COLORS,AX_SZ));
-          if(mode2SmoothCache.size>18)mode2SmoothCache.delete(mode2SmoothCache.keys().next().value);
+      const row=Math.floor(step/10),col=step%10;
+      let size=Math.min(w,h),dx=(w-size)/2,dy=(h-size)/2;
+      axial.viewRect=null;axial.markerHits=[];
+      ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='medium';
+      let direction={x:w/2,y:h/2,top:16,bottom:h-8,left:9,right:w-9};
+      if(assets){
+        const field=assets.field, fit=window.Mode2AxialSmooth.fit(field,AX_SZ,w,h);
+        ({dx,dy,size}=fit);
+        const {scale}=fit,x=dx+field.x0*scale,y=dy+field.y0*scale;
+        const aw=field.w*scale,ah=field.h*scale;
+        direction={x:x+aw/2,y:y+ah/2,top:Math.max(15,y-7),bottom:Math.min(h-6,y+ah+16),
+          left:Math.max(8,x-16),right:Math.min(w-8,x+aw+16)};
+        if(rowImage?.ready){
+          const [,,fx,fy,fw,fh]=image;
+          ctx.drawImage(rowImage.img,image[1],0,fw*3,fh*3,dx+fx*scale,dy+fy*scale,fw*scale,fh*scale);
+        }else if(image&&hasQuick&&mode2Quick?.ready){
+          ctx.drawImage(mode2Quick.img,col*128,row*128,128,128,dx,dy,size,size);
+        }else if(image){
+          // Do not fall back to a differently registered image or mismatched labels.
+          ctx.fillStyle='#d3e3f1';ctx.font='12px system-ui';
+          ctx.fillText('参照断面を読み込めません',12,h/2);return;
         }
-        axialPresentation=mode2SmoothCache.get(step)||slice.canvas;
+      }else{
+        const slice=getAxialSlice(step);
+        if(!slice){
+          ctx.font='12px system-ui';ctx.fillStyle='#b6c6d8';
+          ctx.fillText(axial.rowErrors[row]||'断面画像を準備中…',12,h/2);return;
+        }
+        ctx.drawImage(slice.canvas,dx,dy,size,size);
       }
-      ctx.drawImage(axialPresentation,dx,dy,size,size);
-      const active=req.subset&&req.subset.tracts;
+      axial.viewRect={dx,dy,size,row,col,step};
+      if(assets){
+        const overlay=drawSectionColor(ctx,{dx,dy,size},getMode2Ids(step),assets.refz[step],sy);
+        {
+          const ids=overlay?.vascularIds??[];
+          updateAxialTerritories(['ACA','MCA','PCA'].filter(id=>ids.includes(id)));
+        }
+        if(overlay){
+          axial.viewRect.sectionColor=overlay;
+          if(overlay.vascularIds.length){
+            cv.dataset.axialTerritories=['ACA','MCA','PCA'].filter(id=>overlay.vascularIds.includes(id)).join(',');
+            cv.dataset.axialTerritoryOpacity=Math.round(territoryOpacity*100);
+          }
+          if(overlay.lesionPx>0){cv.dataset.axialLesion=lesionSelection;cv.dataset.lesionPixels=overlay.lesionPx;}
+        }
+      }
+      if(assets){
+        const z=assets.refz[step],crus=window.Mode2CrusAtlas?.plane(z);
+        const deep=window.Mode2DeepNuclei?.plane(z);
+        const lesion=axial.viewRect.sectionColor?.les?.mask;
+        const colorSpans=(mask,id,color,alpha)=>{
+          if(!mask)return;
+          const scale=size/AX_SZ;
+          const valid=i=>id?mask[i]===id&&!(lesion?.[i]>22):!!mask[i]&&!(lesion?.[i]>22);
+          ctx.save();ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.beginPath();
+          for(let y=0;y<AX_SZ;y++){
+            const row=y*AX_SZ;
+            for(let x=0;x<AX_SZ;x++){
+              if(!valid(row+x))continue;
+              const start=x;
+              while(x+1<AX_SZ&&valid(row+x+1))x++;
+              ctx.rect(dx+start*scale,dy+y*scale,(x-start+1)*scale,scale);
+            }
+          }
+          ctx.fill();ctx.restore();
+        };
+        if(crus){
+          colorSpans(crus,0,window.Mode2BrainRouteOverlay.CRUS.color,.62);
+          axial.viewRect.crusMask=crus;cv.dataset.crusLabel='大脳脚底';
+        }
+        if(deep){
+          const visible=[];
+          for(let id=1;id<MODE2_DEEP_PARTS.length;id++){
+            const [name,,color]=MODE2_DEEP_PARTS[id];
+            if(!deep.includes(id))continue;
+            colorSpans(deep,id,color,.74);visible.push(name);
+          }
+          axial.viewRect.deepMask=deep;cv.dataset.deepNuclei=visible.join('・');
+        }
+      }
+      const active=!mode2AxialEnabled&&req.subset&&req.subset.tracts;
       const frame=axial.frames&&axial.frames[step];
       if(active&&frame){
         for(const [id,sx,sy] of frame){
@@ -775,26 +1409,8 @@
              en:label,color});
         }
       }
-      // Mode 2: supplemental 3D continuation intersections in the same GLB
-      // source coordinates. These are model-derived POINTS, not voxel tract
-      // MASKS. Keep the distinction explicit in the hit label and UI.
-      if(mode2AxialEnabled && mode2 && mode2.getBrainstemSectionCrossingsAtY){
-        const sourceY=axialLevelY()/axial.modelScale+axial.sourceCenter.y;
-        const seenCrossings=new Set();
-        for(const hit of mode2.getBrainstemSectionCrossingsAtY(sourceY)){
-          if(req.hemisphere!=='both' && hit.side!==req.hemisphere)continue;
-          const crossingKey=hit.id+'|'+hit.side;
-          if(seenCrossings.has(crossingKey))continue;
-          seenCrossings.add(crossingKey);
-          const ux=(128+1200*hit.x)/AX_SZ,uy=(119-1200*hit.z)/AX_SZ;
-          if(ux<0||ux>1||uy<0||uy>1)continue;
-          const px=dx+ux*size,py=dy+uy*size;
-          ctx.beginPath();ctx.arc(px,py,4.4,0,Math.PI*2);
-          ctx.fillStyle=hit.color;ctx.fill();ctx.lineWidth=1.6;
-          ctx.strokeStyle='#fff';ctx.stroke();
-          axial.markerHits.push({x:px,y:py,ja:hit.ja+'（3D模式線の交点）',en:hit.en,color:hit.color});
-        }
-      }
+      // Reference atlas and 3D are different models. No old CST/other
+      // crossings are projected to this image. Reviewed PLIC is separate.
       // v0.5C: physical intersections with the *same* 3D schematic tube.
       // In particular, this includes the CAUDAL MEDULLA (pyramidal decussation)
       // which is above the cervical tube, hence on the brain-atlas slice branch.
@@ -819,32 +1435,157 @@
           }
         }
       }
-      ctx.fillStyle='rgba(232,243,252,.85)';ctx.font='10px system-ui';
-      ctx.fillText('前方',10,16);
-      ctx.fillText('後方',w-35,h-10);
+      if(assets&&mode2Selection.length&&Number.isFinite(sy)){
+        const z=assets.refz[step],scale=size/AX_SZ,labels=getMode2Ids(step);
+        const overlay=window.Mode2BrainRouteOverlay;
+        const matches=mode2?.getBrainstemSectionCrossingsAtY(sy)||[];
+        if(z===overlay?.RELAY_Z){
+          // Sample both sides of the synaptic height. The original 3D
+          // splines have a slightly different section coordinate from MRI.
+          for(const sourceY of [sy-.001,sy+.001])
+            for(const q of mode2?.getBrainstemSectionCrossingsAtY(sourceY)||[])
+              if([overlay.ids.dc,overlay.ids.st,overlay.ids.str].includes(q.id))matches.push(q);
+        }
+        const routeDefs=window.Mode2BrainRouteOverlay?.ids;
+        const stem=z<=-9&&labels&&matches.length?mode2BrainstemStudy?.overlayLandmarks(sy):null;
+        const study=window.Mode2LeftCST?.[z]||window.Mode2CSTBrainstem?.[z];
+        const projected=window.Mode2BrainRouteOverlay?.positions(labels,z,matches,stem,study,mode2Selection)||[];
+        const cst=overlay?.cstPoint(labels,z,study);
+        if(cst&&routeDefs&&mode2Selection.includes(routeDefs.cst)&&!projected.some(p=>p.id===routeDefs.cst))
+          projected.push({...study,...cst,group:z<=-9&&z>-65?'predecussation-cst:'+Math.sign(cst.x-127.5):undefined,id:routeDefs.cst,ja:'外側皮質脊髄路',en:'Lateral corticospinal tract',color:'#13baff',
+              basis:'標準MRI側で確認した代表位置。線維束の境界ではありません。'});
+        const points=[];
+        for(const a of projected){
+          const x=dx+a.x*scale,y=dy+a.y*scale;
+          const same=points.find(p=>a.group&&p.members[0].group===a.group ||
+            a.id===p.members[0].id&&Math.hypot(p.x-x,p.y-y)<1.5);
+          if(same){if(!same.members.some(q=>q.id===a.id))same.members.push(a);continue;}
+          points.push({x,y,members:[a]});
+        }
+        for(const item of points){
+          const {x,y,members}=item;
+          const distance=points.reduce((d,p)=>p===item?d:Math.min(d,Math.hypot(p.x-x,p.y-y)),Infinity);
+          const fit=Math.min(...members.map(a=>(a.clearance??6)*scale));
+          // Keep each center in its own anatomical compartment. Symbol
+          // size must not imply that neighboring bundles share a position.
+          const r=Math.min(members[0].relay||members[0].pointRelay?5.2:members.every(a=>isCSTFamily(a.id)&&a.id!=='Corticospinal tract'&&!a.sharedCST)?3.15:4.35,fit-.8,(distance-1.0)/2);
+          if(r<.35)continue;
+          window.Mode2SliceSymbols.dot(ctx,x,y,r,members.map(a=>a.color));
+          const a=members[0];
+          axial.markerHits.push({x,y,members,routeId:a.id,radius:Math.max(8,r+2),ja:a.relay?'視床VPL相当（中継）':members.map(q=>q.ja).join('／'),en:members.map(q=>q.en).join(' / '),color:a.color,
+            subtitle:members.some(q=>q.zone==='crus')?'大脳脚底（中脳腹側）':
+              a.zone==='motor-thalamus'?'運動視床':a.zone==='capsular-genu-junction'?'内包膝付近':a.zone==='rubral-approach'?'赤核周囲':a.subtitle,
+            description:a.relay||members.length===1?a.basis:a.group?.startsWith('predecussation')?'錐体交叉より上の皮質脊髄線維に共通する代表位置です。各成分の境界は分けていません。':'視床で中継した後の共通の代表位置です。個々の線維の重なりを測ったものではありません。'});
+        }
+        cv.dataset.brainRoutes=[...new Set(projected.map(p=>p.id))].join('|');
+      }
+      if(assets&&window.Mode2BrainRouteOverlay?.medullaInsetAt(assets.refz[step])){
+        const inset=makeMedullaInset(ctx,w,h,getMode2Ids(step),{dx,dy,scale:size/AX_SZ},assets.refz[step]);
+        if(inset){axial.viewRect.medullaDetail=inset;cv.dataset.autoInset="medulla";}
+
+      }
+      if(mode2AxialEnabled){drawMainOrientation(ctx,w,h);return;}
+      ctx.fillStyle='rgba(232,243,252,.95)';ctx.font='700 12px system-ui';
+      ctx.textAlign='center';ctx.fillText(mode2AxialEnabled?'A':'前',direction.x,direction.top);ctx.fillText(mode2AxialEnabled?'P':'後',direction.x,direction.bottom);
       ctx.font='bold 14px system-ui';ctx.fillStyle='#eef7ff';
-      ctx.textAlign='left';ctx.fillText('R',9,h/2);
-      ctx.textAlign='right';ctx.fillText('L',w-9,h/2);ctx.textAlign='left';
+      ctx.textAlign='left';ctx.fillText('R',direction.left,direction.y+4);
+      ctx.textAlign='right';ctx.fillText('L',direction.right,direction.y+4);ctx.textAlign='left';
     }
     function getAxialHit(event){
       if(!axial.canvas||!axial.viewRect)return null;
       const b=axial.canvas.getBoundingClientRect();
-      const px=event.clientX-b.left,py=event.clientY-b.top;
-      for(const marker of axial.markerHits){
-        if((marker.x-px)**2+(marker.y-py)**2<100)return marker;
+      let px=event.clientX-b.left,py=event.clientY-b.top;
+      const md=axial.viewRect.medullaDetail;
+      if(md&&px>=md.slot.x&&px<=md.slot.x+md.slot.width&&py>=md.slot.y&&py<=md.slot.y+md.slot.height){
+        if(px<md.x||px>md.x+md.width||py<md.y||py>md.y+md.height)return null;
+        return mode2BrainstemStudy?.hit(axial.canvas.getContext('2d'),px-md.x,py-md.y,md.result)||null;
       }
+      const cd=axial.viewRect.cordDetail;
+      if(cd&&px>=cd.slot.x&&px<=cd.slot.x+cd.slot.width&&py>=cd.slot.y&&py<=cd.slot.y+cd.slot.height){
+        if(px<cd.x||px>cd.x+cd.width||py<cd.y||py>cd.y+cd.height)return null;
+        return cd.detail?.teachingDots?.map(a=>({a,d:Math.hypot(a.x+cd.x-px,a.y+cd.y-py)})).filter(q=>q.d<q.a.radius).sort((a,b)=>a.d-b.d)[0]?.a||window.Mode2CordRoots?.hit(cd.detail?.rootPaths,px-cd.x,py-cd.y)||window.SpineAtlasSection?.hitCanvas?.(axial.canvas.getContext('2d'),px-cd.x,py-cd.y,cd.detail)||null;
+      }
+      const sorted=axial.markerHits.map(marker=>({marker,d:(marker.x-px)**2+(marker.y-py)**2}))
+        .filter(({marker,d})=>d<(marker.radius??10)**2).sort((a,b)=>a.d-b.d);
+      if(sorted.length){
+        const marker=sorted[0].marker;
+        if(marker.members?.length>1){
+          const t=((Math.atan2(py-marker.y,px-marker.x)+Math.PI/2)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+          const a=marker.members[Math.floor(t/(Math.PI*2)*marker.members.length)];
+          return {...marker,routeId:a.id,ja:a.ja,en:a.en,color:a.color,description:a.basis};
+        }
+        return {...marker,routeId:marker.routeId||(typeof marker.id==='string'&&mode2Selection.includes(marker.id)?marker.id:null)};
+      }
+      if(axial.viewRect.mode2Native)return mode2BrainstemStudy?.hit(axial.canvas.getContext('2d'),px,py,axial.viewRect.result)||null;
       if(axial.viewRect.spinal){
-        return window.SpineAtlasSection?.hitCanvas?.(
+        return window.Mode2CordRoots?.hit(axial.viewRect.rootPaths,px,py)||window.SpineAtlasSection?.hitCanvas?.(
           axial.canvas.getContext('2d'),px,py,axial.viewRect) || null;
       }
       const {dx,dy,size,step}=axial.viewRect;
       const x=Math.floor((px-dx)/size*AX_SZ),y=Math.floor((py-dy)/size*AX_SZ);
       if(x<0||y<0||x>=AX_SZ||y>=AX_SZ)return null;
-      const sl=axial.slices.get(step);if(!sl)return null;
-      const id=sl.ids[y*AX_SZ+x];
+      const labels=mode2AxialEnabled?getMode2Ids(step):null;
+      const ids=mode2AxialEnabled?labels?.ids:axial.slices.get(step)?.ids;
+      if(!ids)return null;
+      const pixel=y*AX_SZ+x,id=ids[pixel];
+      const overlay=axial.viewRect.sectionColor;
+      if(overlay?.les?.mask[pixel]>22){
+        const a=overlay.les;
+        return {ja:'左側：'+a.name,en:'Left-side lesion',color:a.color,description:a.description};
+      }
+      const deepPart=MODE2_DEEP_PARTS[axial.viewRect.deepMask?.[pixel]];
+      if(deepPart){
+        const [ja,en,color,description]=deepPart;
+        return {ja:(x>=128?'左':'右')+ja,en,color,description};
+      }
+      const crusSide=axial.viewRect.crusMask?.[pixel];
+      if(crusSide){
+        const a=window.Mode2BrainRouteOverlay.CRUS;
+        return {...a,ja:(crusSide===15?'右':'左')+a.ja,subtitle:'中脳腹側 · 皮質脊髄路が通過',description:a.basis};
+      }
+      const a=window.Mode2Territories?.TERRITORIES[(overlay?.vascularVisible[pixel]||0)-1];
+      if(a)return {ja:(x>=128?'左':'右')+a.ja+'（'+a.id+'）',en:a.en,color:a.color,description:a.summary};
+      if(mode2AxialEnabled){
+        const wm=labels.wmIds[pixel];
+        const supply=mode2VascularGuide?window.Mode2Territories?.perforatorNote(id,wm):null;
+        if(id===2&&wm>=17&&wm<=28){
+          const i=Math.floor((wm-17)/2);
+          const names=[['内包前脚','Anterior limb of the internal capsule'],['内包後脚','Posterior limb of the internal capsule'],
+            ['内包レンズ核後部','Retrolenticular part of the internal capsule'],['前放線冠','Anterior corona radiata'],['上放線冠','Superior corona radiata'],['後放線冠','Posterior corona radiata']];
+          const right=wm%2===1,n=names[i];
+          const part=window.Mode2AnatomyLabels?.parts[['alic','plic',null,'corona','corona','corona'][i]];
+          return {ja:(right?'右':'左')+n[0],en:(right?'Right ':'Left ')+n[1]+' · JHU atlas',color:window.Mode2Reference.labels[2][2],
+            description:part?.description||'JHU白質アトラスの参照領域です。',...supply};
+        }
+        if(id===6){
+          const region=window.Mode2GuideMap?.regionAt(window.Mode2Reference?.refz?.[step]);
+          if(region)return {ja:region.ja,en:region.en+' · reference level',color:window.Mode2Reference.labels[6][2],description:region.note};
+        }
+        if(id===16){
+          // Ventral DC is a segmentation bucket spanning multiple named
+          // structures, not the anatomical identity of this particular pixel.
+          const rec=window.Mode2Reference.labels[16];
+          return {ja:'部位未同定',en:'Structure not identified',color:rec[2],
+            description:'この点には個別の部位名を割り当てていません。'};
+        }
+        const rec=id&&window.Mode2Reference?.labels?.[id];
+        if(!rec)return null;
+        const notes={3:'組織確率マップで脳脊髄液が優位な領域のうち、脳室ラベルが付いていない部分です。',17:'参照マスク内ですが、この断面データで組織を確定しません。',18:'断面上で周囲を組織に囲まれて見えますが、参照脳マスクの外です。このデータでは髄液や他の構造を割り当てません。'};
+        const structural={7:10,8:8,9:9,10:7,11:11,12:11,13:11};
+        const fact=AX_FACTS[structural[id]];
+        const part=id===7?window.Mode2AnatomyLabels?.parts.thalamus:null;
+        return {ja:rec[0],en:rec[1],color:rec[2],description:part?.description||notes[id]||fact?.[0]||'ICBM / CerebrAの参照区分です。',clinical:part?.clinical||fact?.[1]||'',...supply};
+      }
       const name=AX_NAMES[id];if(!name)return null;
-      return {ja:name[0],en:name[1],color:AX_COLORS[id],description:AX_FACTS[id]?.[0]||'',clinical:AX_FACTS[id]?.[1]||''};
+      return {ja:name[0],en:name[1],color:(mode2AxialEnabled?window.Mode2AxialSmooth?.palette[id]:null)||AX_COLORS[id],description:AX_FACTS[id]?.[0]||'',clinical:AX_FACTS[id]?.[1]||''};
     }
+    const MODE2_DEEP_PARTS=[null,
+      ['黒質','Substantia nigra','#9f87bf','中脳で大脳脚底の背側に位置します。緻密部と網様部をまとめて表示しています。'],
+      ['赤核','Red nucleus','#d27d76','中脳被蓋に位置します。黒質より背内側に見えます。'],
+      ['視床下核','Subthalamic nucleus','#75bac0','視床の腹側、視床下域にある核です。大脳基底核回路に関わります。'],
+      ['視床下部','Hypothalamus','#81a681','第三脳室の下方・外側に位置し、自律機能や内分泌を調節します。'],
+      ['乳頭体','Mammillary body','#bd8cbd','視床下部の腹側にある隆起です。乳頭体核の参照範囲で示しています。']
+    ];
     // Mode 2 ONLY. A discrete level map tied to measured mesh heights in the
     // native brain.glb, then mapped to the exact existing 0..100 guide coordinate.
     // It is deliberately NOT marketed as PAM50/MNI atlas registration.
@@ -873,7 +1614,8 @@
         if(!bounds.length)return null;
         return Math.min(...bounds)+(Math.max(...bounds)-Math.min(...bounds))*q;
       };
-      const pct=(y)=>Math.max(0,Math.min(100,Math.round(((y-axial.sourceCenter.y)*axial.modelScale-axial.min)/(axial.max-axial.min)*1000)/10));
+      const minimum=mode2LowerCord?(mode2LowerCord.bottomY-axial.sourceCenter.y)*axial.modelScale:axial.min;
+      const pct=(y)=>Math.max(0,Math.min(100,Math.round(((y-axial.sourceCenter.y)*axial.modelScale-minimum)/(axial.max-minimum)*1000)/10));
       const defs=[
         ['semioval','半卵円中心付近','White matter of telencephalon',.84],
         ['corona','放線冠付近','White matter of telencephalon',.66],
@@ -919,15 +1661,20 @@
         if(!spinal)return;
         const t=.012+anchors[i]*.974;
         const y=spinal.topY+(spinal.bottomY-spinal.topY)*t;
-        result.push({id:'cord-'+segment,label:segment+'髄節',percent:pct(y),part:'cord',basis:'現行頸髄模式メッシュの髄節割当',segment});
+        result.push({id:'cord-'+segment,label:segment+'髄節',percent:pct(y),part:'cord',basis:'現行頸髄模式メッシュの髄節割当',segment,sourceY:y});
         if(i>=cordSegments.length-1)return;
         const midpoint=(anchors[i]+anchors[i+1])/2;
         const yy=spinal.topY+(spinal.bottomY-spinal.topY)*(.012+midpoint*.974);
         const next=cordSegments[i+1];
         result.push({id:'cord-'+segment+'-'+next,label:segment+'〜'+next+'移行断面',percent:pct(yy),
-          part:'cord',segment:segment+'-'+next,
+          part:'cord',segment:segment+'-'+next,sourceY:yy,
           basis:'隣接するPAM50由来の代表髄節輪郭を補間した教育用断面'});
       });
+      for(const [segment,f] of mode2LowerCord?.levels||[]){
+        const sourceY=mode2LowerCord.section(f).y;
+        result.push({id:'cord-'+segment,label:segment+'髄節付近',percent:pct(sourceY),part:'cord',lower:true,segment,sourceY,
+          basis:'教科書に基づく胸髄・腰仙髄の教育模式断面。縦方向を圧縮した髄節表示で、椎体の高さではありません。'});
+      }
       result.sort((a,b)=>b.percent-a.percent);
       const unique=[];
       for(const entry of result){
@@ -939,15 +1686,126 @@
         else if(unique[unique.length-1].id?.startsWith('bridge-') && !entry.id.startsWith('bridge-'))
           unique[unique.length-1]=entry; // preserve named anatomical reference levels
       }
-      mode2LevelCache=unique;
-      return unique;
+      // Expose every nonempty native plane, not just the representative levels.
+      // Each atlas slice appears once; retain named jump targets at their planes.
+      const nativeFrames=window.Mode2Reference?.frames;
+      if(!nativeFrames){mode2LevelCache=unique;return unique;}
+      const namedByStep=new Map();
+      const stepFor=(percent)=>Math.max(0,Math.min(100,Math.round(
+        (minimum+(axial.max-minimum)*Math.round(percent)/100-axial.brainMin)/(axial.max-axial.brainMin)*100)));
+      for(const entry of unique)if(entry.part==='brain'){
+        const step=stepFor(entry.percent);
+        const old=namedByStep.get(step);
+        if(!old||old.id.startsWith('bridge-'))namedByStep.set(step,entry);
+      }
+      const cord=unique.filter(entry=>entry.part==='cord');
+      const firstCord=cord[0]?.percent??-1;
+      const brain=nativeFrames.flatMap((frame,brainStep)=>{
+        if(!frame)return [];
+        const referenceZ=window.Mode2Reference?.refz[brainStep];
+        const mappedStep=window.Mode2GuideMap?.stepAt(referenceZ)??brainStep;
+        const y=axial.brainMin+(axial.max-axial.brainMin)*mappedStep/100;
+        const percent=(y-minimum)/(axial.max-minimum)*100;
+        // Keep the teaching stack monotonic at the brain/cord seam.
+        if(percent<=firstCord)return [];
+        const named = brainStep<101?namedByStep.get(brainStep):null;
+        const hand=referenceZ===58&&window.Mode2LeftCST?.[58]?.kind==='m1-hand';
+        const lowGuide=referenceZ===-70, cbGuide=referenceZ===-48;
+        const midGuide=referenceZ===-14, ponsGuide=referenceZ===-29;
+        const id=hand?'m1-hand':lowGuide?'mode2-medulla-alone':cbGuide?'mode2-medulla-cerebellum':
+          midGuide?'mode2-midbrain-study':ponsGuide?'mode2-pons-study':named?.id||'brain-plane-'+brainStep;
+        const label=hand?'M1手領域付近':cbGuide?'延髄上部：脳神経根と錐体':midGuide?'中脳・大脳脚付近':
+          ponsGuide?'橋底部付近':referenceZ<=-69?'延髄尾側（小脳より下）':
+          window.Mode2GuideMap?.regionAt(referenceZ)?.ja||named?.label||'大脳の連続断面';
+        return [{id,label,basis:'ICBM 2009c / CerebrA。延髄・小脳などの目印で高さを照合した別資料です。',percent,part:'brain',brainStep,referenceZ,sourceY:y/axial.modelScale+axial.sourceCenter.y}];
+      }).sort((a,b)=>b.percent-a.percent);
+      // Replace only the final caudal MRI steps with exact native cuts up to
+      // the actual 3D cervicomedullary seam. Keep all earlier full-field MRI.
+      const beforeJunction=brain.filter((v,i)=>v.referenceZ>-72&&(i===0||v.referenceZ!==brain[i-1].referenceZ));
+      const junction=spinal?Array.from({length:6},(_,i)=>{
+        const sourceY=spinal.topY+.010*(5-i)/5+.00008;
+        const wy=(sourceY-axial.sourceCenter.y)*axial.modelScale;
+        return {id:i===0?'mode2-medulla-alone':'medulla-cord-'+i,label:i>=4?'延髄―頸髄移行部':'延髄尾側',
+          percent:(wy-minimum)/(axial.max-minimum)*100,part:'brain',referenceZ:-73-i,sourceY,junction:true,
+          basis:'3Dモデルの連続断面。頸髄へ同じ表示倍率で移行します。'};
+      }):[];
+      mode2LevelCache=[...beforeJunction.filter(x=>!junction.length||x.percent>junction[0].percent),...junction,...cord];
+      return mode2LevelCache;
+    }
+    let cameraBeforeMode2=null, cameraLastMode2=null;
+    function resetMode2View(fitWhole=false){
+      const area=dom.getBoundingClientRect();
+      const aspect=area.width/Math.max(1,area.height);
+      // At a very tall/narrow split the horizontal field, not vertical field,
+      // limits the complete brain outline. Adjust only on reset, never on drag.
+      const ratio=Math.max(1,.51/Math.max(.24,aspect));
+      const full=fitWhole&&!!mode2LowerCord;
+      restoreBookmark({t:[0,full?-1.29:-.72,0],r:Math.min(14,(full?7.42:5.99)*ratio),p:Math.PI/2.25,a:.5,spin:false});
+    }
+    function orientMode2View(view){
+      const axis={A:[0,0,1],P:[0,0,-1],R:[-1,0,0],L:[1,0,0]}[view];
+      if(!axis||!gltfForMode2)return;
+      gltfForMode2.updateWorldMatrix(true,false);
+      const v=new T.Vector3(...axis).transformDirection(gltfForMode2.matrixWorld);
+      const a=Math.atan2(v.x,v.z),delta=a-sph.theta;
+      sphGoal.theta=sph.theta+Math.atan2(Math.sin(delta),Math.cos(delta));
+      sphGoal.phi=Math.PI/2;
+      autoRot=false;idleTimer=0;
+    }
+    // Mode 2 flags cropped tractography portions instead of teaching a
+    // misleading duplicate extension toward the cortex. No input mesh changes.
+    const mode2NativeRanges=new Map();
+    function prepareMode2NativeRanges(){
+      if(!window.Mode2NativeRange)return;
+      for(const n of window.BRAIN.nodes){
+        const range=window.Mode2NativeRange.limits[n.label];
+        if(!range)continue;
+        for(const m of meshById.get(n.id)||[]){
+          const original=m.geometry.getIndex();
+          const display=window.Mode2NativeRange.subset(T,m.geometry,range);
+          if(display&&original&&display.count<original.count)mode2NativeRanges.set(m,{original,display});
+        }
+      }
+      syncMode2NativeRanges();
+    }
+    function syncMode2NativeRanges(){
+      for(const [m,{original,display}] of mode2NativeRanges){
+        const index=mode2AxialEnabled?display:original;
+        if(m.geometry.getIndex()!==index)m.geometry.setIndex(index);
+      }
     }
     function setMode2AxialEnabled(value){
-      mode2AxialEnabled=!!value; scheduleAxial();
+      const next=!!value;
+      if(next!==mode2AxialEnabled){
+        if(next){
+          cameraBeforeMode2=cameraBookmark();
+          if(cameraLastMode2)restoreBookmark(cameraLastMode2);
+          else resetMode2View();
+        }else if(cameraBeforeMode2){
+          cameraLastMode2=cameraBookmark();restoreBookmark(cameraBeforeMode2);
+          cameraBeforeMode2=null;
+        }
+        mode2AxialEnabled=next;
+        if(mode2LowerCord)mode2LowerCord.mesh.visible=next&&spinalWant;
+        syncMode2NativeRanges();
+        lastMode2Guide='';
+        resize();
+        placeAxialGuide();
+      }
+      scheduleAxial();
     }
 
     function getAxialInfo() { return {fraction:axial.fraction,min:axial.min,max:axial.max,brainMin:axial.brainMin,loaded}; }
 
+    let motionLoadTries=0;
+    function warmWhole(){
+      m1PreloadTimer=0;
+      if(sceneDisposed||!m1Active)return;
+      motionLoadTries++;
+      m1?.preloadWhole?.().catch(()=>{
+        if(!sceneDisposed&&m1Active&&motionLoadTries<3)m1PreloadTimer=setTimeout(warmWhole,1500*motionLoadTries);
+      });
+    }
     /* ---------------- load the real specimen ---------------- */
     const draco = new T.DRACOLoader().setDecoderPath(DRACO);
     const loader = new T.GLTFLoader(); loader.setDRACOLoader(draco);
@@ -966,8 +1824,8 @@
         // bx_core is part of the original GLB. Once we overwrite userData
         // below for app picking/materials, looking it up again would lose it.
         if (ex.bx_core === 1 || ex.bx_core === true) sourceCoreMeshes.push(o);
-        const cat = ex.bx_cat || 'other';
         const id = ex.bx_id != null ? ex.bx_id : null;
+        const cat = id===352||id===353 ? 'brainstem' : (ex.bx_cat || 'other');
         const side = ex.bx_side || 'median';
         const base = shade(cat, PAL[cat]);
         const be = CAT_EMISS[cat] != null ? CAT_EMISS[cat] : 0.06;
@@ -1047,36 +1905,43 @@
             }
           }
           spinal.group.visible=spinalWant;
+      if(mode2LowerCord)mode2LowerCord.mesh.visible=mode2AxialEnabled&&spinalWant;
           spinal.buildPathways(meshById,window.BRAIN.nodes);
           spinal.setOpacity(spinalAlpha);
+      if(mode2LowerCord)mode2LowerCord.mesh.material.opacity=spinalAlpha;
           spinal.setPathways(spinalRoutes,req.hemisphere);
-          if(spinal.onReady)spinal.onReady(()=>{if(!axial.destroyed){placeAxialGuide();scheduleAxial();}});
+          if(spinal.onReady)spinal.onReady(()=>{if(!axial.destroyed){placeAxialGuide();scheduleAxial();m1Wake();}});
         }
       }else console.warn('[Brain Atlas] Cervical geometry missing: no medulla mesh.');
       const center = core.getCenter(new T.Vector3());
-      gltf.scene.position.sub(center);                 // core center -> model origin
+      gltf.scene.position.sub(center);m1Source.position.copy(gltf.scene.position);                 // core center -> model origin
       const r = core.getBoundingSphere(new T.Sphere()).radius || 1;
       model.scale.setScalar(1.7 / r);                  // fit the design camera framing
       // anatomical upright: Z-Anatomy exports anterior toward +Z; face the camera
       model.rotation.y = Math.PI;
       // Build Mode 2 supplemental anatomical routes ONLY after the original
       // brain/cord have been registered. These are NOT added to original meshes.
+      mode2BrainstemStudy=window.Mode2BrainstemSection?.create(T,gltf.scene,meshById,window.BRAIN.nodes);
       if(window.Mode2Pathways && spinal){
-        mode2=window.Mode2Pathways.create(T,{spinal,gltfScene:gltf.scene,meshById,nodes:window.BRAIN.nodes});
-        mode2.setSelection(mode2Selection,req.hemisphere);
-        mode2.setImpulses(mode2Impulse);
+        // Keep the prior virtual cord only as a coordinate reference for lines
+        // entering the displayed field. The active teaching atlas ends at T1.
+        const virtualLower=window.Mode2Teaching?.lowerCord(T,spinal);
+        if(virtualLower){virtualLower.clipY=spinal.bottomY;virtualLower.mesh.geometry.dispose();virtualLower.mesh.material.dispose();}
+        mode2=window.Mode2Pathways.create(T,{spinal,gltfScene:gltf.scene,meshById,nodes:window.BRAIN.nodes,stemStudy:mode2BrainstemStudy,lower:virtualLower});
+        mode2.setSelection(mode2Selection,mode2TrackSide);
+        mode2.setImpulses(mode2Impulse);mode2.setVariant?.(mode2Variant);
       }
       // Build Mode 2 cortical territories after registration, without changing
       // source GLB geometry or any Mode 1 layer/material.
       if(window.Mode2Territories){
         mode2Territories=window.Mode2Territories.create(T,{gltfScene:gltf.scene,meshById,nodes:window.BRAIN.nodes});
-        mode2Territories.setSelection(territorySelection,req.hemisphere,territoryOpacity);
+        mode2Territories.setSelection(territorySelection,territorySide,territoryOpacity);
       }
       // Highlight native arterial meshes when Mode 2 cortical territory is selected.
       // Overlays use shared geometries and are independent of all Mode 1 controls.
       if(window.Mode2Vessels){
         mode2Vessels=window.Mode2Vessels.create(T,{meshById,nodes:window.BRAIN.nodes});
-        mode2Vessels.setSelection(vesselSelection,req.hemisphere,vesselEnabled);
+        mode2Vessels.setSelection(vesselSelection,vesselSide,vesselEnabled);
       }
       // Mode 2 onset-only stroke examples. Anchored to existing GLB anatomy;
       // never alter the original materials, meshes or Mode 1 data.
@@ -1106,10 +1971,12 @@
       axial.spatialReady=true;
       placeAxialGuide();
 
-      loaded = true;
+      loaded = true;m1Wake(750);pauseMode1Spin();
+      if(m1Active)m1PreloadTimer=setTimeout(warmWhole,850);
       scheduleAxial();
       buildRouteAnnotations();
       prepareRoutePulses();
+      prepareMode2NativeRanges();
       setRouteImpulse(currentImpulseLabels);
       // apply whatever the React app already asked for, then settle instantly
       if (req.layers) setLayers(req.layers);
@@ -1147,19 +2014,27 @@
       camera.lookAt(target);
     }
 
-    let dragging = false, panning = false, lastX = 0, lastY = 0, moved = 0;
+    let dragging = false, panning = false, lastX = 0, lastY = 0, moved = 0, lastMouseX=null,lastMouseY=null;
     const dom = renderer.domElement;
     function down(e) {
-      dragging = true; moved = 0;
+      dragging = true; moved = 0;pauseMode1Spin();m1Wake();
       panning = e.button === 2 || e.metaKey || e.ctrlKey;      // ⌘/Ctrl = pan/drift
       lastX = e.clientX; lastY = e.clientY; idleTimer = 0;
       dom.setPointerCapture && dom.setPointerCapture(e.pointerId);
     }
     function move(e) {
-      hover(e);
-      if (!dragging) return;
+      if(m1Active&&(lastMouseX!==e.clientX||lastMouseY!==e.clientY)){
+        lastMouseX=e.clientX;lastMouseY=e.clientY;pauseMode1Spin();
+      }
+      if(!dragging){
+        if(!m1Active){hover(e);return;}
+        // Keep precise picking, but process at most one queued hover on bursts.
+        if(!pendingHover){ hover(e);pendingHover=e;hoverTimer=setTimeout(flushHover,52); }
+        else pendingHover=e;
+        return;
+      }
       const dx = e.clientX - lastX, dy = e.clientY - lastY; lastX = e.clientX; lastY = e.clientY;
-      moved += Math.abs(dx) + Math.abs(dy);
+      moved += Math.abs(dx) + Math.abs(dy);if(m1Active)mode1Motion();
       if (panning) {
         const s = sph.radius * 0.0016;
         const right = new T.Vector3().setFromMatrixColumn(camera.matrix, 0);
@@ -1171,9 +2046,9 @@
       }
       idleTimer = 0;
     }
-    function up(e) { if (dragging && moved < 6) click(e); dragging = false; panning = false; }
+    function up(e) { if(dragging){pauseMode1Spin();m1Wake();if(moved<6)click(e);}dragging=false;panning=false; }
     function wheel(e) {
-      e.preventDefault();
+      e.preventDefault();if(m1Active)mode1Motion();
       sphGoal.radius = Math.max(2.6, Math.min(16, sphGoal.radius * (1 + e.deltaY * 0.0009)));
       idleTimer = 0;
     }
@@ -1181,7 +2056,7 @@
     // the loop eases sph.radius toward the goal, so each tap glides in/out smoothly
     function zoom(dir) {
       sphGoal.radius = Math.max(2.6, Math.min(16, sphGoal.radius * (1 + dir * 0.22)));
-      idleTimer = 0;
+      idleTimer = 0;if(m1Active)mode1Motion();
     }
     // keyboard modifier toggles pan even mid-drag
     function onKeyDown(e) { if ((e.key === 'Meta' || e.key === 'Control') && dragging) panning = true; }
@@ -1209,27 +2084,88 @@
     let hiActive = new Set();   // nodeIds glowing now
     let hiSeen = new Set();     // nodeIds lit earlier in the pathway
     const GHOST_CATS = new Set(['cortex', 'cerebellum', 'brainstem']);
+    function nativePickable(m){
+      if(m1Active&&!renderer.xr.isPresenting){
+        const id=m.userData.nodeId,state=m1View.nodeDisplay?.[id];
+        if((m1View.scope&&!m1View.scope.has(id))||state==='off'||state==='fade'||window.Mode1Section.sideState(m1View.hemis,m.userData.cat,m.userData.side)==='off')return false;
+      }
+      return m.visible&&m.material.opacity>.14;
+    }
+    function pickMode2Route(e,allowNear=false){
+      if(!mode2AxialEnabled||!mode2RoutePresentation||!mode2Selection.length||!mode2||!gltfForMode2)return null;
+      const rect=dom.getBoundingClientRect(),x=e.clientX,y=e.clientY;
+      if(x<rect.left||x>rect.right||y<rect.top||y>rect.bottom)return null;
+      ndc.set((x-rect.left)*2/rect.width-1,1-(y-rect.top)*2/rect.height);
+      ray.setFromCamera(ndc,camera);
+      const def=window.Mode2Pathways.PATHWAYS, catalog=new Set(def.map(r=>r.id));
+      const idOf=m=>m.userData.routeId||m.userData.id||
+        (m.userData.mode2PontineExample?'Corticospinal tract':null);
+      const candidates=mode2.group.children.filter(m=>m.isMesh&&m.visible&&catalog.has(idOf(m)));
+      const direct=ray.intersectObjects(candidates,false)[0];
+      if(direct)return idOf(direct.object);
+      if(!allowNear)return null;
+      // Thin tubes remain selectable on touchscreens as well as with a mouse.
+      // This screen-space check is used only on click, never during rotation.
+      let best=null,dist=e.pointerType==='touch'?96:42;
+      const p=new T.Vector3(), matrix=gltfForMode2.matrixWorld;
+      for(const trace of mode2.teachingLabels?.()||[]){
+        const samples=trace.trace||[];
+        let before=null;
+        for(const raw of samples){
+          p.copy(raw).applyMatrix4(matrix).project(camera);
+          if(p.z < -1||p.z>1){before=null;continue;}
+          const cur=[rect.left+(1+p.x)*rect.width/2,rect.top+(1-p.y)*rect.height/2];
+          if(before){
+            const dx=cur[0]-before[0],dy=cur[1]-before[1],t=Math.max(0,Math.min(1,((x-before[0])*dx+(y-before[1])*dy)/(dx*dx+dy*dy||1)));
+            const d=(x-before[0]-t*dx)**2+(y-before[1]-t*dy)**2;
+            if(d<dist){dist=d;best=trace.id;}
+          }
+          before=cur;
+        }
+      }
+      return best;
+    }
     function pickAt(e) {
       const r = dom.getBoundingClientRect();
       ndc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
       ndc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
       ray.setFromCamera(ndc, camera);
-      const cand = allMeshes.filter(m => m.visible && m.material.opacity > 0.14);
-      const hits = ray.intersectObjects(cand, false);
-      return hits.length ? hits[0].object : null;
+      const cap=m1?.atRay(ray.ray);
+      if(cap)return cap.id==null?null:{id:cap.id,mesh:meshById.get(cap.id)?.[0]||null,cutHit:true};
+      const cand = allMeshes.filter(m => (m1?.active()||m1?.diagnostics.wholeMotion)?m1.pickVisible(m.userData.nodeId):nativePickable(m));
+      const hits=ray.intersectObjects(cand,false);
+      const hit=hits.find(x=>!m1?.active()||m1.plane.distanceToPoint(x.point)>=-1e-6);
+      return hit?{id:hit.object.userData.nodeId,mesh:hit.object}:null;
     }
+    let hoveredMode1Id=null,hoveredRouteId=null;
+    let pendingHover=null,hoverTimer=0,lastHoverEvent=null;
+    function flushHover(){const e=pendingHover;pendingHover=null;hoverTimer=0;if(e!==lastHoverEvent)hover(e);}
     function hover(e) {
-      if (dragging) return;
-      const m = pickAt(e);
-      if (m !== hovered) {
-        hovered = m;
-        dom.style.cursor = m ? 'pointer' : 'grab';
-        if (opts.onHover) opts.onHover(m ? m.userData.nodeId : null);
+      if (dragging||!e) return;
+      lastHoverEvent=e;
+      const routeId=pickMode2Route(e);
+      if(routeId){
+        hoveredRouteId=routeId;hovered=null;hoveredMode1Id=null;
+        dom.style.cursor='pointer';opts.onRouteHover?.(routeId,e);m1Wake(160);return;
+      }
+      if(hoveredRouteId){hoveredRouteId=null;opts.onRouteHover?.(null);dom.style.cursor='grab';}
+      const p=pickAt(e), id=p?.id??null, m=p?.mesh??null;
+      if(m!==hovered||id!==hoveredMode1Id){
+        hovered=m;hoveredMode1Id=id;m1Wake(160);if(id!=null)pauseMode1Spin();
+        dom.style.cursor=id!=null?'pointer':'grab';
+        opts.onHover?.(id,e);
       }
     }
+    function leaveMode1(){if(hoveredRouteId){hoveredRouteId=null;opts.onRouteHover?.(null);}clearTimeout(hoverTimer);pendingHover=null;hovered=null;hoveredMode1Id=null;m1Wake(180);opts.onHover?.(null);}
+    dom.addEventListener('pointerleave',leaveMode1);
+    for(const event of ['pointerdown','pointerup','input','wheel','keydown'])window.addEventListener(event,pauseMode1Spin,{capture:true,passive:true});
+    function onVisibility(){if(!document.hidden){pauseMode1Spin();m1Wake();}}
+    document.addEventListener('visibilitychange',onVisibility);
     function click(e) {
-      const m = pickAt(e);
-      if (opts.onPick) opts.onPick(m ? m.userData.nodeId : null, m);
+      const routeId=pickMode2Route(e,true);
+      if(routeId){opts.onRoutePick?.(routeId);return;}
+      const p=pickAt(e);
+      opts.onPick?.(p?.id??null,p?.mesh??null,{cutHit:!!p?.cutHit});
     }
 
     /* ---------------- public state API ---------------- */
@@ -1243,17 +2179,30 @@
     }
     function setLayers(map) { Object.keys(map).forEach(c => setLayer(c, map[c])); }
 
-    function setHemisphere(side) {
+    function nativeTractSideAllowed(label,travelSide,selectedSide){
+      if(selectedSide==='both'||travelSide==='median')return true;
+      if(!mode2AxialEnabled||label!=='Medial lemniscus')return travelSide===selectedSide;
+      const standalone=mode2Selection.includes('Medial lemniscus')&&travelSide===selectedSide;
+      const asDCML=mode2Selection.includes('Dorsal column–medial lemniscus pathway')&&travelSide!==selectedSide;
+      return standalone||asDCML||(!mode2Selection.includes('Dorsal column–medial lemniscus pathway')&&travelSide===selectedSide);
+    }
+    const nativeMedialLemniscusIDs=new Set((window.BRAIN?.nodes||[]).filter(n=>n.label==='Medial lemniscus').map(n=>n.id));
+    function setHemisphere(side,tractStudy=false) {
+      if(req.hemisphere!==side)mode2Crossings.clear();
       req.hemisphere = side;
       allMeshes.forEach(m => {
         const sd = m.userData.side;
-        m.userData.hemiHidden = (m.userData.cat === 'brainstem' || m.userData.cat === 'cerebellum') ? false : !(side === 'both' || sd === 'median' || sd === side);
+        m.userData.hemiHidden = ((tractStudy||mode2ContextHemis)&&m.userData.cat!=='tracts')||
+          m.userData.cat==='brainstem'||m.userData.cat==='cerebellum'
+          ? false : m.userData.cat==='tracts'&&nativeMedialLemniscusIDs.has(m.userData.nodeId)
+            ? !nativeTractSideAllowed('Medial lemniscus',sd,side) : m.userData.cat==='tracts'&&mode2AxialEnabled&&tractStudy ? sd==='right' : !(side==='both'||sd==='median'||sd===side);
       });
       if(spinal)spinal.setPathways(spinalRoutes,side);
-      if(mode2)mode2.setSelection(mode2Selection,side);
-      if(mode2Territories)mode2Territories.setSelection(territorySelection,side,territoryOpacity);
-      mode2Vessels?.setSelection(vesselSelection,side,vesselEnabled);
-      mode2Lesions?.setHemisphere(side);
+      if(mode2)mode2.setSelection(mode2Selection,mode2TrackSide);
+      if(mode2Territories)mode2Territories.setSelection(territorySelection,territorySide,territoryOpacity);
+      mode2Vessels?.setSelection(vesselSelection,vesselSide,vesselEnabled);
+      if(!mode2AxialEnabled)mode2Lesions?.setHemisphere(side);
+      else mode2Lesions?.setHemisphere('both');
       if (loaded && currentRouteLabels.length) buildRouteAnnotations();
       placeAxialGuide();
       scheduleAxial();
@@ -1272,11 +2221,41 @@
       ms.forEach(m => { if (m.geometry) b.expandByObject(m); });
       return b;
     }
+    function focusNodes(ids) {
+      const ms=ids.flatMap(id=>meshById.get(id)||[]);
+      if(ms.length){frameBox(boxOfMeshes(ms),2.6);pauseMode1Spin();m1Wake();}
+    }
     function focusCategory(cat) { const c = cats[cat]; if (c) frameBox(boxOfMeshes(c.meshes), 2.6); }
     function focusNode(id) {
       const ms = meshById.get(id);
       if (ms && ms.length) frameBox(boxOfMeshes(ms), 4.0);
       else { const n = window.BRAIN.nodes.find(x => x.id === id); if (n) focusCategory(n.category); }
+    }
+
+    function focusMode1Node(id,options={}){
+      const n=nodeMetadata.get(id),hit=locateStructure(id);
+      if(!n||!hit)return false;
+      const {axis,level,fromCanvas}=options,cut=axis&&axis!=='whole'&&level<100;
+      const center=hit.center.clone(), radius=hit.box.getBoundingSphere(new T.Sphere()).radius;
+      if(cut&&m1?.active()&&m1View.selected===id&&m1.selectedPoint(locatorPoint)&&Math.abs(m1Level-level)<.02)center.copy(locatorPoint);
+      if(!cut&&!fromCanvas){
+        const medial=n.category==='cortex'&&/Lingual gyrus|Cuneus|Calcarine sulcus|Parieto-occipital sulcus|Precuneus|Cingulate|Parahippocampal|Hippocampus/i.test(n.label);
+        const cortex=n.category==='cortex';
+        if(cortex){
+          const x=n.side==='left'?1:n.side==='right'?-1:0;
+          const sourceCenter=m1Source.worldToLocal(center.clone());
+          const dir=new T.Vector3(medial?-x*.78:x*.85,medial?-0.42:0.10,medial?-0.70:sourceCenter.z*.58);
+          if(dir.lengthSq()>.001){
+            const candidate=new T.Spherical().setFromVector3(dir.applyQuaternion(m1Source.getWorldQuaternion(new T.Quaternion())));
+            sphGoal.phi=Math.max(.26,Math.min(Math.PI-.26,candidate.phi));
+            sphGoal.theta=sph.theta+Math.atan2(Math.sin(candidate.theta-sph.theta),Math.cos(candidate.theta-sph.theta));
+          }
+        }
+      }
+      cutFocusPending=cut?{id,axis,level}:null;
+      tgtGoal.copy(center);
+      sphGoal.radius=Math.max(cut?2.8:1.85,Math.min(cut?7:9,radius*(cut?4.4:4.9)+.40));
+      autoRot=false;idleTimer=0;pauseMode1Spin();m1Wake(700);return true;
     }
 
     function selectNode(id) {
@@ -1328,19 +2307,26 @@
     function reset() {
       tgtGoal.set(0, -0.05, 0);
       sphGoal.set(7.6, Math.PI / 2.25, 0.5);
-      autoRot = opts.autorotate !== false; idleTimer = 0;
+      autoRot = opts.autorotate !== false; idleTimer = 0;pauseMode1Spin();m1Wake();
     }
 
+    function mode2AnatomyOpacity(m,base){
+      return window.Mode2Context.opacity(base,m.userData.side,
+        window.Mode1Section?.hasOwnSideControl?.(m.userData.cat),
+        mode2ContextHemis,mode2SideFade);
+    }
     function snap() {
       allMeshes.forEach(m => {
         const c = cats[m.userData.cat];
         const want = c && c.want && !m.userData.hemiHidden && !m.userData.isoHidden && !m.userData.subsetHidden;
         const cap = m.userData.maxOpacity != null ? m.userData.maxOpacity : 1;
-        m.material.opacity = (want && !suppressNativeCST(m)) ? Math.min(cap, c.targetOpacity) : 0;
+        const mode2Tissue=mode2ContextHemis&&mode2AxialEnabled&&m.userData.cat!=='tracts';
+        m.material.opacity = (want && !suppressNativeCST(m)) ?
+          mode2Tissue?mode2AnatomyOpacity(m,c.targetOpacity):Math.min(cap,c.targetOpacity) : 0;
         // only solid meshes write depth - a translucent ghost (e.g. faded cortex)
         // must not occlude the structures behind it
         m.material.depthWrite = m.material.opacity >= 0.98;
-        m.visible = m.material.opacity > 0.012;
+        m.visible = m.material.opacity > (mode2Tissue?0:0.012);
       });
     }
 
@@ -1352,31 +2338,39 @@
     function setSpinalOpacity(alpha){
       spinalAlpha=Math.max(0,Math.min(1,Number(alpha)||0));
       if(spinal)spinal.setOpacity(spinalAlpha);
+      if(mode2LowerCord)mode2LowerCord.mesh.material.opacity=spinalAlpha;
     }
     function setMode2MotorCircuit(mode){mode2?.setMotorCircuit?.(mode);scheduleAxial();}
     function setMode2Pathways(labels,hemisphere,impulse){
+      mode2Crossings.clear();
       mode2Selection=Array.isArray(labels)?labels:[];
       mode2Impulse=impulse!==false;
-      if(mode2){mode2.setSelection(mode2Selection,hemisphere||req.hemisphere);mode2.setImpulses(mode2Impulse);}
-      window.SpineAtlasSection?.setCSTOriginSide?.(hemisphere||req.hemisphere);
+      mode2TrackSide='standard';
+      if(mode2){mode2.setSelection(mode2Selection,mode2TrackSide);mode2.setImpulses(mode2Impulse);}
+      window.SpineAtlasSection?.setCSTOriginSide?.('left');
       window.SpineAtlasSection?.setMode2CSTFocus?.(
         mode2AxialEnabled && mode2Selection.includes('Corticospinal tract'));
       scheduleAxial();
     }
-    function setMode2Territories(ids,side,alpha){
+    function setMode2Territories(ids,side,alpha,guide=false){
+      mode2VascularGuide=!!guide;
       territorySelection=Array.isArray(ids)?ids:[];
-      territoryOpacity=Number.isFinite(alpha)?alpha:.48;
-      if(mode2Territories)mode2Territories.setSelection(territorySelection,side||req.hemisphere,territoryOpacity);
+      territoryOpacity=Number.isFinite(alpha)?Math.max(0,Math.min(1,alpha)):(window.Mode2Territories?.DEFAULT_OPACITY??.80);
+      territorySide=side||'both';
+      if(mode2Territories)mode2Territories.setSelection(territorySelection,territorySide,territoryOpacity);
+      scheduleAxial();
     }
     function setMode2Vessels(ids,side,show){
       vesselSelection=Array.isArray(ids)?ids:[];
       vesselEnabled=show!==false;
-      mode2Vessels?.setSelection(vesselSelection,side||req.hemisphere,vesselEnabled);
+      vesselSide=side||'both';
+      mode2Vessels?.setSelection(vesselSelection,vesselSide,vesselEnabled);
     }
     function setMode2Lesion(caseId,side){
       lesionSelection=caseId||null;
-      lesionSide=side==='right'?'right':'left';
+      lesionSide='left';
       mode2Lesions?.setSelection(lesionSelection,lesionSide);
+      scheduleAxial();
     }
     function getMode2Diagnostics(){return {pathways:mode2?.getDiagnostics()||{supplementalReady:false},territories:mode2Territories?.getDiagnostics()||{ready:false},vessels:mode2Vessels?.getDiagnostics()||{ready:false},lesions:mode2Lesions?.getDiagnostics()||{ready:false}};}
     function setSpinalTracts(labels){
@@ -1387,6 +2381,7 @@
     function setSpinalVisible(v) {
       spinalWant=!!v;
       if (spinal) spinal.group.visible=spinalWant;
+      if(mode2LowerCord)mode2LowerCord.mesh.visible=mode2AxialEnabled&&spinalWant;
       placeAxialGuide();scheduleAxial();
     }
     function focusBrainSpinal() {
@@ -1408,7 +2403,7 @@
     }
 
     function setAutoRotate(v) { autoRot = v; }
-    function setExposure(v) { renderer.toneMappingExposure = v; }
+    function setExposure(v) { renderer.toneMappingExposure = v;m1Wake(); }
     function setBackground() {}
     function frameSphere(center, radius, dist) {
       tgtGoal.copy(center);
@@ -1648,7 +2643,9 @@
     }
     function controllerHit(c) {
       setRay(c);
-      const cand = allMeshes.filter(m => m.visible && m.material.opacity > 0.14);
+      const cap=m1?.atRay(ray.ray);
+      if(cap)return cap.id==null?null:{id:cap.id,mesh:meshById.get(cap.id)?.[0]||null};
+      const cand = allMeshes.filter(m => (m1?.active()||m1?.diagnostics.wholeMotion)?m1.pickVisible(m.userData.nodeId):(m.visible&&m.material.opacity>0.14));
       const hits = xrRay.intersectObjects(cand, false);
       return hits.length ? hits[0] : null;
     }
@@ -1845,33 +2842,115 @@
     };
 
     /* ---------------- resize + loop ---------------- */
+    let focusViewKey='',focusAlignedId=null;
+    function alignMode1Focus(){
+      if(!m1Active||m1View.focused==null||renderer.xr.isPresenting){
+        if(camera.view?.enabled)camera.clearViewOffset();focusViewKey='';focusAlignedId=null;return;
+      }
+      if(focusAlignedId===m1View.focused)return;
+      const view=renderer.domElement.getBoundingClientRect();
+      const card=document.querySelector('.atlas-selection-card[data-mode1-card]');
+      if(!card)return;
+      focusAlignedId=m1View.focused;
+      let x=0,y=0;
+      if(card&&view.width>1&&view.height>1){
+        const box=card.getBoundingClientRect();
+        if(window.innerWidth<=640)y=Math.max(0,Math.min(view.height*.25,(view.bottom-box.top+12)/2));
+        else x=Math.max(0,Math.min(view.width*.29,(view.right-box.left+12)/2));
+      }
+      const w=Math.round(view.width),h=Math.round(view.height);
+      if(w<2||h<2)return;
+      const key=[w,h,Math.round(x),Math.round(y)].join(':');
+      if(focusViewKey===key)return;
+      focusViewKey=key;
+      if(x||y)camera.setViewOffset(w,h,Math.round(x),Math.round(y),w,h);
+      else camera.clearViewOffset();
+    }
     function resize() {
       const r = dom.getBoundingClientRect();
       const w = Math.max(2, r.width), h = Math.max(2, r.height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(mode2AxialEnabled?(mode2Quality||Math.min(window.devicePixelRatio||1,1.25)) : Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(w, h, false);
-      camera.aspect = w / h; camera.updateProjectionMatrix();
+      camera.aspect = w / h;focusAlignedId=null;
+      // Narrow desktop viewports still fit the same specimen without forcing a pan.
+      const mode2Viewport=dom.parentElement?.dataset.mode2==='true';
+      const studyViewport=mode2Viewport||dom.parentElement?.dataset.mode1==='true';
+      const desiredAspect=mode2Viewport?.60:.92;
+      const baseFov=mode2Viewport?36:38;
+      camera.fov=studyViewport&&camera.aspect<desiredAspect?
+        Math.min(75,2*Math.atan(Math.tan(baseFov*Math.PI/360)*desiredAspect/camera.aspect)*180/Math.PI):baseFov;
+      camera.updateProjectionMatrix();m1Wake();
     }
     const ro = new ResizeObserver(() => { resize(); scheduleAxial(); });
     ro.observe(dom);
     if (dom.parentElement) ro.observe(dom.parentElement);
     resize();
 
-    let t0 = performance.now();
+    let t0 = performance.now(),m1RenderedFrames=0,m1IsSpinning=false;
     function loop(now) {
-      if (sceneDisposed || contextLost) return;
-      const dt = Math.min(0.05, (now - t0) / 1000); t0 = now;
+      if (sceneDisposed || contextLost || (document.hidden&&!renderer.xr.isPresenting)) return;
+      if(m1Pending!=null){m1?.setLevel(m1Pending);m1Pending=null;}
+      if(cutFocusPending&&m1?.active()&&m1View.selected===cutFocusPending.id&&m1Axis===cutFocusPending.axis&&Math.abs(m1Level-cutFocusPending.level)<.05){
+        if(m1.selectedPoint(locatorPoint))tgtGoal.copy(locatorPoint);
+        cutFocusPending=null;
+      }
+      const cameraMoving=Math.abs(sph.radius-sphGoal.radius)+Math.abs(sph.phi-sphGoal.phi)+Math.abs(sph.theta-sphGoal.theta)>.001||target.distanceToSquared(tgtGoal)>1e-7;
+      const m2View=mode2AxialEnabled&&!renderer.xr.isPresenting;
+      const scrubbing=m2View&&now<mode2ScrubUntil;
+      // Keep 2D and the range input responsive even when WebGL falls back to
+      // software. The 3D indicator catches the latest height, never a backlog.
+      const m2FrameGap=scrubbing?54:(dragging||cameraMoving?24:mode2Selection.length?48:80);
+      // During a height-only drag the scene itself is unchanged. Leave the
+      // previous frame on screen; the independent guide follows every input.
+      if(m2View&&loaded&&scrubbing&&!dragging&&!cameraMoving){t0=now;return;}
+      if(m2View&&loaded&&now-mode2LastDraw<m2FrameGap)return;
+      if(m2View){
+        mode2LastDraw=now;mode2Renders++;
+        const ratio=scrubbing?.72:(dragging||cameraMoving?.86:Math.min(window.devicePixelRatio||1,1.25));
+        if(ratio!==mode2Quality){mode2Quality=ratio;renderer.setPixelRatio(ratio);}
+      }else if(mode2Quality){mode2Quality=0;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));}
+      const cut=!!m1?.active()&&!renderer.xr.isPresenting;
+      const nativeStudy=m1Active&&!renderer.xr.isPresenting;
+      const wholeView=m1Axis==='whole'||m1Level>=100;
+      lastPulseAmount=nativeStudy?pulseFrame(selectionPulse?performance.now():now,loaded&&(wholeView||cut)):0;
+      m1?.setPulseAmount(lastPulseAmount);
+      const highlighting=!!selectionPulse&&selectionPulse.start!=null;
+      const pulseTargets=selectionPulse?.targets;
+      const hasProxy=!!m1?.wholeReady()&&(m1View.selected==null||m1.wholeHas(m1View.selected));
+      const spinning=nativeStudy&&loaded&&wholeView&&!dragging&&!hiOn&&
+        (m1Spin==='spin'||(m1Spin==='idle'&&now>=m1RestAt));
+      m1IsSpinning=spinning;
+      if(nativeStudy&&loaded&&!hiOn&&!highlighting&&!spinning&&!dragging&&!cameraMoving&&!m1Fade&&now>m1DrawUntil&&!m1LightFrame){t0=now;return;}
+      // Don't let a missing optimization asset silently disable the feature.
+      // If lightweight meshes are unavailable use a low-frequency native fallback.
+      const frameGap=highlighting&&!dragging&&!cameraMoving?42:!hasProxy?167:m1Spin==='idle'?M1_IDLE_FRAME_MS:0;
+      if(highlighting&&!dragging&&!cameraMoving&&now-t0<frameGap-.3)return;
+      if(spinning&&now>m1DrawUntil&&!m1Fade&&now>=m1MotionUntil&&now-t0<frameGap-.3)return;
+      const dt = Math.min(spinning&&!hasProxy?.25:.08, (now - t0) / 1000); t0 = now;
       idleTimer += dt;
       if (inVR) pollVR(dt);
-      if (autoRot && !dragging && idleTimer > 1.2) sphGoal.theta += dt * 0.11;
+      if (spinning) sphGoal.theta += dt*.13;
+      else if (!m1Active && autoRot && !dragging && idleTimer > 1.2) sphGoal.theta += dt * 0.11;
       const k = 1 - Math.pow(0.0016, dt);
       sph.radius += (sphGoal.radius - sph.radius) * k;
       sph.phi += (sphGoal.phi - sph.phi) * k;
       sph.theta += (sphGoal.theta - sph.theta) * k;
       target.lerp(tgtGoal, k);
-      if (!renderer.xr.isPresenting) applyCamera();   // in VR the headset pose drives the camera
+      if (!renderer.xr.isPresenting){alignMode1Focus();applyCamera();if(m2View)paintMode2Guide();}   // XR uses the headset pose
 
-      if (loaded && hiOn) {
+      const wholeFast=nativeStudy&&loaded&&!cut&&!hiOn&&wholeView&&(dragging||spinning||highlighting||cameraMoving||now<m1MotionUntil);
+      const proxy=!!m1?.showWholeMotion(wholeFast&&hasProxy);
+      const lightCut=cut||proxy;
+      if(gltfForMode2){
+        gltfForMode2.visible=!lightCut;
+        if(spinal){
+          const parent=proxy?m1Source:gltfForMode2;
+          if(spinal.group.parent!==parent)parent.add(spinal.group);
+        }
+      }
+      const keepM2Style=scrubbing&&!m1Fade;
+      m1Fade=false;
+      if (loaded && hiOn&&!lightCut) {
         // ---- functional-system highlight pass ----
         const fade = 1 - Math.pow(0.0022, dt);
         const pulse = 0.5 + 0.5 * Math.sin(now * 0.004);   // gentle breathing glow
@@ -1907,7 +2986,7 @@
             m.renderOrder = 0;
           }
         });
-      } else if (loaded) {
+      } else if (loaded&&!lightCut&&!keepM2Style) {
         const fade = 1 - Math.pow(0.0022, dt);
         const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);   // gentle breathing glow for VR feedback
         allMeshes.forEach(m => {
@@ -1918,7 +2997,12 @@
           const isEmph = !m.userData.hemiHidden && emphasizedIds.has(m.userData.nodeId);
           const isContext = !m.userData.hemiHidden && routeContextIds.has(m.userData.nodeId) && currentRouteLabels.length > 0;
           const routeColor = m.userData.cat === 'tracts' ? window.Mode1Routes?.colorFor(window.BRAIN.nodes.find(n=>n.id===m.userData.nodeId)?.label) : null;
-          const drawColor = routeColor ? new T.Color(routeColor) : m.userData.baseColor;
+          if(m1Active&&m1Style==='region'&&!regionColors.has(m.userData.nodeId)){
+            const n=window.BRAIN.nodes.find(x=>x.id===m.userData.nodeId);
+            regionColors.set(m.userData.nodeId,new T.Color(window.Mode1Section.mapColor(n)));
+          }
+          const effective=m1Active&&m1Style==='region'?regionColors.get(m.userData.nodeId):m.userData.baseColor;
+          const drawColor = routeColor&&!m1Active ? new T.Color(routeColor) : effective;
           // selected and enabled pathway meshes stay legible even under a translucent cortex
           const tgt = isSel || isEmph ? 1 : (isContext ? 0.32 : (want ? Math.min(cap, c.targetOpacity) : 0));
           // Apply the explicit ON/Fade/OFF choice at the rendering stage.
@@ -1927,36 +3011,67 @@
           if((m.userData.cat==='brainstem'||m.userData.cat==='cerebellum')&&c){
             finalTgt=(c.want && !m.userData.hemiHidden) ? Math.min(cap,c.targetOpacity) : 0;
           }
-          if(suppressNativeCST(m))finalTgt=0;
-          m.material.opacity += (finalTgt - m.material.opacity) * (suppressNativeCST(m) ? 1 : (isSel ? 1 : fade));
+          // Route context controls all nested tissue. Selection/waypoint labels must not force
+      // a deep mesh back to opaque or defeat 'route only'.
+      if(mode2RoutePresentation&&m.userData.cat!=='tracts')finalTgt=want?Math.min(cap,c.targetOpacity):0;
+      const mode2Tissue=mode2ContextHemis&&mode2AxialEnabled&&m.userData.cat!=='tracts';
+      if(mode2Tissue){
+        finalTgt=mode2AnatomyOpacity(m,want?c.targetOpacity:0);
+      }
+      if(suppressNativeCST(m))finalTgt=0;
+          if(nativeStudy&&window.Mode1Section){
+            finalTgt=window.Mode1Section.opacityFor(m1View,m.userData.nodeId,m.userData.cat,m.userData.side,cap,finalTgt);
+          }
+          const delta=finalTgt-m.material.opacity;
+          if(mode2Tissue||(nativeStudy&&m1ApplyOpacity)||Math.abs(delta)<=.005)m.material.opacity=finalTgt;
+          else {
+            m.material.opacity+=delta*(suppressNativeCST(m)||isSel?1:fade);
+            if(Math.abs(finalTgt-m.material.opacity)>.005)m1Fade=true;
+            else m.material.opacity=finalTgt;
+          }
           // translucent meshes must not write depth, or they cull what's behind them
           m.material.depthWrite = m.material.opacity >= 0.98;
-          m.visible = m.material.opacity > 0.012;
+          m.visible = m.material.opacity > (mode2Tissue?0:0.012);
           if (isSel && inVR) {
             // in VR (dark stage, no HTML card) a darker shade reads as "vanished" -
             // so the selection BRIGHTENS and breathes to clearly stand out instead
-            m.material.color.copy(m.userData.baseColor);
+            m.material.color.copy(drawColor);
             m.material.emissive.copy(m.userData.baseColor).multiplyScalar(Math.min(1.2, m.userData.baseEmiss * 2.2 + 0.5 + pulse * 0.25));
           } else if (isEmph || (isSel && m.userData.cat === 'tracts')) {
             // Pathways: bright high-contrast material, never darken when clicked.
             m.material.color.copy(drawColor);
             m.material.emissive.copy(drawColor).multiplyScalar(m.userData.cat === 'tracts' ? (0.16 + (m === hovered ? 0.10 : 0)) : (m.userData.baseEmiss + 0.30 + (m === hovered ? 0.18 : 0)));
           } else if (isContext) {
-            m.material.color.copy(m.userData.baseColor);
+            m.material.color.copy(drawColor);
             m.material.emissive.copy(m.userData.baseColor).multiplyScalar(0.12);
           } else if (isSel) {
-            m.material.color.copy(m.userData.baseColor).multiplyScalar(0.38);
+            m.material.color.copy(drawColor);
+            if(m1Active)m.material.color.lerp(m1SelectColor,.83);
+            else m.material.color.multiplyScalar(0.38);
             m.material.emissive.copy(m.userData.baseColor).multiplyScalar(m.userData.baseEmiss * 0.5);
           } else {
-            m.material.color.copy(m.userData.baseColor);
+            m.material.color.copy(drawColor);
             let e = m.userData.baseEmiss + (m === hovered ? (inVR ? 0.35 : 0.2) : 0);
             m.material.emissive.copy(m.userData.baseColor).multiplyScalar(e);
+          }
+          if(nativeStudy&&lastPulseAmount>0&&m.visible&&pulseTargets?.has(m.userData.nodeId)){
+            m.material.color.lerp(selectPulseTint,lastPulseAmount);
+            m.material.emissive.lerp(selectPulseTint,lastPulseAmount*.30);
           }
           m.renderOrder = isSel ? 3 : (isEmph ? 2 : (isContext ? 1 : 0));
         });
       }
-      if (loaded) { updateRouteImpulse(now); updateRouteAnnotations(); if(mode2)mode2.update(now);syncMode2Territories();syncMode2Vessels();syncMode2Lesions(); }
-      renderer.render(scene, camera);
+      if(nativeStudy&&loaded&&!lightCut)m1ApplyOpacity=false;
+      if(loaded&&!lightCut&&!scrubbing){updateRouteImpulse(now);updateRouteAnnotations();if(mode2)mode2.update(now);syncMode2Territories();syncMode2Vessels();syncMode2Lesions();}
+      const m1Soft=wholeFast||(cut&&now<m1MotionUntil);
+      if(m1Soft!==m1LightFrame){
+        m1LightFrame=m1Soft;
+        if(!m2View)renderer.setPixelRatio(m1Soft?(cut?.57:.72):(nativeStudy?Math.min(window.devicePixelRatio||1,1.45):Math.min(window.devicePixelRatio||1,2)));
+      }
+      if(cut)m1?.setMotion(m1Soft);
+      if(spinal)spinal.group.visible=spinalWant&&!(m1Active&&m1Emphasis===2);
+      renderer.render(scene, camera);if(m1Active)m1RenderedFrames++;
+      if(m1Active||sectionMessage)updateMode1LocationStatus();
     }
     renderer.setAnimationLoop(loop);   // setAnimationLoop (not rAF) so WebXR can drive the frame loop in VR
 
@@ -1977,12 +3092,21 @@
       const rw = Math.round(W * SS), rh = Math.round(H * SS);
       const rt = new T.WebGLRenderTarget(rw, rh, { minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat });
       const oldA = camera.aspect;
+      const oldView=camera.view?.enabled?{...camera.view}:null;
+      if(oldView)camera.clearViewOffset();
+      const wasProxy=!!m1?.diagnostics.wholeMotion;
+      if(wasProxy){m1.showWholeMotion(false);gltfForMode2.visible=true;}
+      if(m1?.active())m1.setMotion(false);
       camera.aspect = W / H; camera.updateProjectionMatrix();
       renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, camera);
       const buf = new Uint8Array(rw * rh * 4);
       renderer.readRenderTargetPixels(rt, 0, 0, rw, rh, buf);
       renderer.setRenderTarget(null);
-      camera.aspect = oldA; camera.updateProjectionMatrix(); rt.dispose();
+      camera.aspect = oldA;
+      if(oldView)camera.setViewOffset(oldView.fullWidth,oldView.fullHeight,oldView.offsetX,oldView.offsetY,oldView.width,oldView.height);
+      camera.updateProjectionMatrix(); rt.dispose();
+      if(wasProxy&&m1.showWholeMotion(true))gltfForMode2.visible=false;
+      m1Wake();
 
       const tmp = document.createElement('canvas'); tmp.width = rw; tmp.height = rh;
       tmp.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf), rw, rh), 0, 0);
@@ -2020,22 +3144,53 @@
     }
 
     return {
-      THREE: T, scene, camera, renderer, cats,
+      THREE: T, scene, camera, renderer, cats, setMode1Options, setMode1Spin, pulseMode1Nodes, endMode1Pulse, focusNodes, focusMode1Node, hasMode1Node:id=>!!locateStructure(id), mode1Motion, mode1Slide, cameraBookmark, restoreBookmark, orientSection, mode1Diagnostics:()=>({...m1?.diagnostics,rendered:m1RenderedFrames,spin:m1Spin,spinning:m1IsSpinning,pulseAmount:lastPulseAmount,pulseTargets:selectionPulse?.targets.size??0,pulseStartedAt:selectionPulse?.start??null,restAt:m1RestAt,nativeVisible:gltfForMode2?.visible}),
       setLayer, setLayers, setHemisphere, focusCategory, focusNode,
+      resetMode2View,orientMode2View,
+      mode2CrossingY:()=>mode2?.getLandmarks().find(l=>l.side==='left'&&l.en.startsWith('Pyramidal decussation'))?.point.y,
+      inspectMode2Brain(level){
+        if(!level||!gltfForMode2)return;
+        if(level.referenceZ>=-20){resetMode2View();return;}
+        const b=new T.Box3();
+        const y=level.sourceY;
+        for(const dy of [-.019,.025])for(const x of [-.026,.026])for(const z of [-.045,.004]){
+          b.expandByPoint(gltfForMode2.localToWorld(new T.Vector3(x,y+dy,z)));
+        }
+        frameBox(b,3.15);
+      },
+      inspectMode2Lower(level){
+        if(!mode2LowerCord||!level?.lower)return;
+        const b=new T.Box3();
+        const parts=[mode2LowerCord.get(level.sourceY),mode2LowerCord.get(level.sourceY+.035),mode2LowerCord.get(level.sourceY-.035)].filter(Boolean);
+        for(const p of parts){
+          for(const x of [-.012,.012])for(const z of [-.014,.014]){
+            b.expandByPoint(gltfForMode2.localToWorld(new T.Vector3(x,p.y,p.z+z)));
+          }
+        }
+        if(!b.isEmpty())frameBox(b,3.7);
+      },
+      setMode2ContextHemis(states,fade){mode2ContextHemis=states;mode2SideFade=Number.isFinite(fade)?fade:.06;},
+      setMode2NativeSection(v){mode2NativeSection=!!v;scheduleAxial();},
+      setMode2RoutePresentation(v){mode2RoutePresentation=!!v;},
       selectNode, clearSelect, setEmphasized, reset, frameSphere, snap, isolate, setSubset, zoom,
       setHighlight, clearHighlight, frameNodes, setRouteAnnotations, setRouteImpulse,
       setAutoRotate, setExposure, setBackground, setPalette, capturePoster, vr, setVRInfo, setVRControls, setVRNarration,
-      setAxialCanvas, setAxialSlice, redrawAxialSlice:scheduleAxial, getAxialInfo, getAxialHit, getMode2SectionLevels, setMode2AxialEnabled,
-      setSpinalVisible, setSpinalOpacity, setSpinalTracts, setMode2Pathways, setMode2MotorCircuit, setMode2Territories, setMode2Vessels, setMode2Lesion, getMode2Diagnostics, focusBrainSpinal, focusSpinal, getSpinalInfo,
+      mode2Performance:()=>({rendered3D:mode2Renders,renderedAxial:mode2Draws,pixelRatio:mode2Quality,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}),
+      setMode2CordRoots, setAxialCanvas, setAxialSlice, redrawAxialSlice:scheduleAxial, getAxialInfo, getAxialHit, getMode2SectionLevels, setMode2AxialEnabled,
+      setSpinalVisible, setSpinalOpacity, setSpinalTracts, setMode2Pathways,
+      setMode2TeachingVariant(v){mode2Variant=v;mode2?.setVariant?.(v);scheduleAxial();}, setMode2MotorCircuit, mode2LesionGuideY:id=>mode2Lesions?.getSectionCenterY?.(id), setMode2Territories, setMode2Vessels, setMode2Lesion, getMode2Diagnostics, focusBrainSpinal, focusSpinal, getSpinalInfo,
       dispose() {
         if (sceneDisposed) return;
         sceneDisposed = true;
-        clearTimeout(loadingNotice);
+        clearTimeout(loadingNotice);clearTimeout(m1PreloadTimer);clearTimeout(hoverTimer);
+        for(const event of ['pointerdown','pointerup','input','wheel','keydown'])window.removeEventListener(event,pauseMode1Spin,true);
+        document.removeEventListener('visibilitychange',onVisibility);
         renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
         renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('pointerup', up);
+        dom.removeEventListener('pointerleave',leaveMode1);m1?.dispose();
         dom.removeEventListener('pointerdown', down);
         dom.removeEventListener('pointermove', move);
         dom.removeEventListener('wheel', wheel);
@@ -2044,7 +3199,7 @@
         renderer.xr.removeEventListener('sessionend', exitVRRig);
         try { const s = renderer.xr.getSession(); if (s) s.end(); } catch (e) {}
         renderer.setAnimationLoop(null);
-        axial.destroyed=true;if(axial.redrawHandle)cancelAnimationFrame(axial.redrawHandle);axial.rows.length=0; axial.slices.clear();mode2SmoothCache.clear(); axialDisc.geometry.dispose(); axialDisc.material.dispose(); axialRing.geometry.dispose(); axialRing.material.dispose(); annotationLayer.remove(); routePulseGroups.clear();
+        axial.destroyed=true;clearTimeout(cordRootTimer);axialResize.disconnect();if(axial.redrawHandle)cancelAnimationFrame(axial.redrawHandle);axial.rows.length=0; axial.slices.clear();mode2Rows.clear();mode2LabelRows.clear();mode2Ids.clear();mode2Crossings.clear(); axialDisc.geometry.dispose(); axialDisc.material.dispose(); axialRing.geometry.dispose(); axialRing.material.dispose(); annotationLayer.remove(); routePulseGroups.clear();
         mode2Territories?.dispose();
         mode2Vessels?.dispose();
         mode2Lesions?.dispose();

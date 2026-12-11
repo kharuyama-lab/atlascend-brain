@@ -9,7 +9,7 @@
   <meta name="description" content="ATLASCEND Brain is a free, browser-based educational 3D atlas for neuroanatomy, neural pathways and CT/MRI learning. BETA: educational use only; not for clinical diagnosis." />
   <meta name="keywords" content="3D brain, brain project, most detailed 3D brain, brain anatomy, interactive brain model, neuroanatomy, neuroscience, brain map, white matter tracts, cortex, gyri, sulci, basal ganglia, thalamus, ventricles, circle of Willis, cranial nerves, brainstem, cerebellum, learn neuroanatomy" />
   <meta name="author" content="ATLASCEND educational adaptation; based on the Brain Project by Itay Inbar" />
-  <meta name="robots" content="index, follow" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
   <meta name="theme-color" content="#0c1018" />
 
   <!-- Open Graph (Facebook, LinkedIn, Slack, …) -->
@@ -26,55 +26,80 @@
   <link rel="icon" type="image/png" sizes="512x512" href="atlascend-brain-icon-512.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="atlascend-brain-icon-512.png" />
   <link rel="manifest" href="site.webmanifest" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=71" />
 
   <!-- Speed up the third-party model/runtime fetches a touch -->
-  <link rel="preconnect" href="https://unpkg.com" crossorigin />
-  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
 
 </head>
 <body>
   <div id="root"></div>
 
   <!-- Three.js (global build) + GLTF/Draco loaders for the real specimen -->
-  <script src="https://unpkg.com/three@0.137.0/build/three.min.js"></script>
-  <script src="https://unpkg.com/three@0.137.0/examples/js/loaders/GLTFLoader.js"></script>
-  <script src="https://unpkg.com/three@0.137.0/examples/js/loaders/DRACOLoader.js"></script>
+  <script src="./vendor/client/three.min.js"></script>
+  <script src="./vendor/client/GLTFLoader.js"></script>
+  <script src="./vendor/client/DRACOLoader.js"></script>
 
   <!-- React + Babel (pinned, production builds) -->
-  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin="anonymous"></script>
-  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin="anonymous"></script>
-  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+  <script src="./vendor/client/react.production.min.js" crossorigin="anonymous"></script>
+  <script src="./vendor/client/react-dom.production.min.js" crossorigin="anonymous"></script>
 
   <!-- data + scene + analytics (plain JS) -->
-  <script src="data.js"></script>
-  <script src="systems-data.js"></script>
-  <script src="mode1-ja.js"></script>
+  <script src="data.js?v=35"></script>
+  <script src="systems-data.js?v=35"></script>
+  <script src="mode1-ja.js?v=35"></script>
   <script src="mode1-routes.js"></script>
-  <script src="spinal-cervical.js"></script>
+  <script src="spinal-cervical.js?v=41"></script>
   <!-- Level-varying cervical WM/GM teaching atlas (independent of 3D meshes) -->
   <script src="spinal_pam50_contours.js"></script>
-  <script src="spinal_section.js"></script>
-  <script src="mode2-axial-smoothing.js"></script>
-  <script src="mode2-pathways.js"></script>
-  <script src="mode2-territories.js"></script>
+  <script src="spinal_section.js?v=51"></script>
+  <script src="mode2_reference_assets/meta.js?v=25"></script>
+  <script src="mode2_reference_assets/vascular-schirmer.js?v=55" defer></script>
+  <script src="mode2_reference_assets/caudal.js?v=28"></script>
+  <script src="mode2_reference_assets/cst-left.js?v=27"></script>
+  <script src="mode2_reference_assets/cst-left-brainstem.js?v=30"></script>
+  <script src="mode2_reference_assets/crus-jhu.js?v=58"></script>
+  <script src="mode2_reference_assets/deep-nuclei-cit168.js?v=59"></script>
+  <script src="mode2_reference_assets/cst-right.js?v=30"></script>
+  <script src="mode2_reference_assets/cst-crossing-study.js?v=40"></script>
+  <script src="mode2_reference_assets/other-tracts-topology.js?v=40"></script>
+  <script src="mode2-axial-smoothing.js?v=25"></script>
+  <script src="mode2_reference_assets/native-cst-left.js?v=27"></script>
+  <script src="mode2-tract-notes.js?v=50"></script>
+  <script src="mode2_reference_assets/secondary-descending.js?v=32"></script>
+  <script src="mode2-teaching-routes.js?v=67"></script>
+  <script src="mode2-pathways.js?v=51"></script>
+  <script src="mode2-slice-symbols.js?v=51"></script>
+  <script src="mode2-territories.js?v=57"></script>
   <script src="mode2-vessels.js"></script>
   <script src="mode2-stroke-time.js"></script>
-  <script src="mode2-lesions.js"></script>
-  <script src="scene.js"></script>
+  <script src="mode2-lesions.js?v=55"></script>
+  <script src="mode1-selection-slices.js"></script>
+  <script src="mode1-section.js"></script>
+  <script src="mode2-guide-map.js?v=58"></script>
+  <script src="mode2-native-range.js?v=30b"></script>
+  <script src="mode2-brainstem-section.js?v=65"></script>
+  <script src="mode2-context.js?v=32"></script>
+  <script src="mode2_reference_assets/optic-teaching.js?v=63"></script>
+  <script src="mode2_reference_assets/cortical-teaching.js?v=63"></script>
+  <script src="mode2-brain-route-overlay.js?v=65"></script>
+  <script src="mode2-callouts.js?v=67"></script>
+  <script src="mode2-cord-roots.js?v=64"></script>
+  <script src="mode2-cord-section-review.js?v=64"></script>
+  <script src="mode2-anatomy-labels.js?v=67"></script>
+  <script src="scene.js?v=67"></script>
   <script src="mode3-imaging.js"></script>
   <!-- Local educational prototype: original analytics integration intentionally disabled. -->
 
   <!-- UI (Babel/JSX) -->
-  <script type="text/babel" src="tweaks-panel.jsx"></script>
-  <script type="text/babel" src="components.jsx"></script>
-  <script type="text/babel" src="layers-tree.jsx"></script>
-  <script type="text/babel" src="mode2-panel.jsx"></script>
-  <script type="text/babel" src="control-panel.jsx"></script>
-  <script type="text/babel" src="selection-card.jsx"></script>
-  <script type="text/babel" src="narration.jsx"></script>
-  <script type="text/babel" src="lessons.jsx"></script>
-  <script type="text/babel" src="mode3-viewer.jsx"></script>
-  <script type="text/babel" src="app.jsx"></script>
+  <script src="tweaks-panel.compiled.js"></script>
+  <script src="components.compiled.js"></script>
+  <script src="layers-tree.compiled.js"></script>
+  <script src="mode2-panel.compiled.js?v=69"></script>
+  <script src="control-panel.compiled.js?v=71"></script>
+  <script src="selection-card.compiled.js?v=36"></script>
+  <script src="narration.compiled.js"></script>
+  <script src="lessons.compiled.js"></script>
+  <script src="mode3-viewer.compiled.js?v=67"></script>
+  <script src="app.compiled.js?v=69"></script>
 </body>
 </html>
