@@ -288,46 +288,47 @@
     function idsForLandmark(name) {
       return window.BRAIN.nodes.filter(n => n.label === name).map(n => n.id);
     }
-    function buildRouteAnnotations() {
+    function clearRouteAnnotations(){
       annotationLayer.replaceChildren();
       annotationLayer.setAttribute('aria-hidden','true');
       markers = [];
       routeContextIds = new Set();
-      if (!loaded||mode2AxialEnabled&&routeLabelMode==='off') return;
+    }
+    function buildRouteAnnotations() {
+      clearRouteAnnotations();
+      const pathwayView=mode2RoutePresentation||mode2AxialEnabled;
+      if (!loaded || (pathwayView && (routeLabelMode==='off' || !mode2Selection.length))) return;
       const routes = window.Mode1Routes || {};
-      if(mode2AxialEnabled&&routeLabelMode==='anatomy'){
-        for(const part of window.Mode2AnatomyLabels?.forRoutes(currentRouteLabels)||[]){
-          const sources=part.ids.flatMap(id=>(meshById.get(id)||[]).slice(0,1)
-            .map(mesh=>({id,mesh})));
-          if(!sources.length)continue;
-          for(const {id} of sources)routeContextIds.add(id);
-          const mesh=sources[0].mesh;
-          mesh.geometry.computeBoundingBox();
-          const anchor=part.point?new T.Vector3(...part.point):mesh.geometry.boundingBox.getCenter(new T.Vector3());
-          const worldToAnchor=mesh.matrixWorld.clone().invert();
-          const alternates=part.point?[]:sources.slice(1).map(({mesh:m})=>{
-            m.geometry.computeBoundingBox();
-            return m.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(m.matrixWorld).applyMatrix4(worldToAnchor);
-          });
+      if(pathwayView&&routeLabelMode==='anatomy'){
+        if(!gltfForMode2||!mode2)return;
+        for(const part of window.Mode2AnatomyLabels?.forRoutes(mode2Selection)||[]){
+          const routePoints=part.anchors.map(spec=>({id:spec.id,point:mode2.anatomyAnchor(spec)})).filter(a=>a.point);
+          if(!routePoints.length)continue;
+          for(const id of part.ids)routeContextIds.add(id);
           const el=document.createElement('button');el.type='button';el.className='atlas-m2-anatomy-label';
           el.textContent=part.ja;el.title=part.description;el.dataset.anatomyName=part.ja;
+          el.dataset.labelRoutes=routePoints.map(a=>a.id).join('|');
           el.setAttribute('aria-label',part.ja+'の解説');
-          el.addEventListener('click',()=>opts.onLandmarkPick?.(part));
+          el.addEventListener('click',()=>{
+            if(routePoints.some(a=>mode2Selection.includes(a.id)))opts.onLandmarkPick?.(part);
+          });
           annotationLayer.removeAttribute('aria-hidden');annotationLayer.appendChild(el);
-          markers.push({mesh:part.point?gltfForMode2:mesh,el,anchor,alternates,virtual:true,side:'median',color:part.color});
+          // Never place a selected tract's callout at another tract's mesh centroid.
+          markers.push({mesh:gltfForMode2,el,anchor:routePoints[0].point,
+            alternates:routePoints.slice(1).map(a=>a.point),virtual:true,side:'median',color:part.color});
         }
         return;
       }
-      const teachingLabels=mode2AxialEnabled?mode2?.teachingLabels?.()||[]:[];
-      if(mode2AxialEnabled&&routeLabelMode==='routes'&&gltfForMode2){
+      const teachingLabels=pathwayView?mode2?.teachingLabels?.()||[]:[];
+      if(pathwayView&&routeLabelMode==='routes'&&gltfForMode2){
         const nameStyle='position:absolute;left:0;top:0;display:none;font:600 11px/1.35 system-ui;color:#f1f6fc;background:#121d2a;border-radius:6px;padding:3px 6px;white-space:nowrap;box-shadow:0 2px 6px #0006;';
-        for(const a of teachingLabels.filter(a=>currentRouteLabels.includes(a.id))){
-          const el=document.createElement('div');el.textContent=a.ja;el.title=a.en;el.style.cssText=nameStyle+'border-left:3px solid '+a.color;el.dataset.routeName=a.id;
+        for(const a of teachingLabels.filter(a=>mode2Selection.includes(a.id))){
+          const el=document.createElement('div');el.textContent=a.ja;el.title=a.en;el.style.cssText=nameStyle+'border-left:3px solid '+a.color;el.dataset.routeName=a.id;el.dataset.labelRoutes=a.id;
           annotationLayer.appendChild(el);
           markers.push({mesh:gltfForMode2,el,anchor:a.point,offset:markers.length,virtual:true,side:'median',routeName:true,alternates:a.alternates,color:a.color});
         }
       }
-      if(mode2AxialEnabled&&routeLabelMode==='routes')return;
+      if(pathwayView)return;
       const labels = currentRouteLabels.slice(0, 3),unique = new Set();
       if(mode2AxialEnabled&&!unique.has('Base of peduncle')&&currentRouteLabels.some(isCSTFamily)){
         // Anatomical mesh anchor, not an estimated 3D tract position.
@@ -2344,6 +2345,7 @@
     function setMode2Pathways(labels,hemisphere,impulse){
       mode2Crossings.clear();
       mode2Selection=Array.isArray(labels)?labels:[];
+      if(mode2RoutePresentation&&!mode2Selection.length)clearRouteAnnotations();
       mode2Impulse=impulse!==false;
       mode2TrackSide='standard';
       if(mode2){mode2.setSelection(mode2Selection,mode2TrackSide);mode2.setImpulses(mode2Impulse);}

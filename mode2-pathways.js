@@ -860,7 +860,28 @@ function create(T,args){
      p.dot.instanceMatrix.needsUpdate=true;
    }
  }
- return {group,setSelection,setImpulses,setMotorCircuit,update,getSectionMarkersAtY,getBrainstemSectionCrossingsAtY,
+ function anatomyAnchor({id,legacy,target,branch}){
+   if(!selectedRoutes.has(id))return null;
+   if(cstFamily.includes(id)){
+     const shared=curves.find(item=>item.shared&&item.mesh.visible);
+     if(shared&&legacy){
+       if(legacy==='脊髄前角'){
+         const circuit=motorCircuits.find(c=>c.startSide===shared.side&&c.common.visible);
+         const tail=curves.find(c=>c.id===majorCST&&!c.shared&&c.mesh.visible&&c.side===shared.side);
+         return circuit?.alpha.clone()||tail?.curve.getPoint(1)||null;
+       }
+       return landmarks.find(a=>a.side===shared.side&&a.ja===legacy)?.point.clone()||null;
+     }
+     if(shared&&target&&typeof target[0]!=='string'){
+       const y=1.5388015508651733+target[1]/1000;
+       // The shared corticofugal trunk is parameterized by anatomical height.
+       const first=shared.curve.getPoint(0).y,last=shared.curve.getPoint(1).y;
+       if(y<=first&&y>=last)return shared.curve.getPoint((first-y)/(first-last));
+     }
+   }
+   return teaching?.anchorFor(id,target,branch)||null;
+ }
+ return {group,setSelection,setImpulses,setMotorCircuit,update,getSectionMarkersAtY,getBrainstemSectionCrossingsAtY,anatomyAnchor,
     textbookHits:y=>teaching?.hits(y)||[],
     teachingLabels(){
       const labels=teaching?.labels()||[];
