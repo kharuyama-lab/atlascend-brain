@@ -1,8 +1,8 @@
 {
-  "version": "0.1.1",
+  "version": "0.1.2",
   "distribution": "link sharing with noindex; no authentication",
   "releaseDate": "2026-12-24",
   "changes": [
-    "ATLASCENDとBrainのタイトルを横並びに統一し、狭い画面でも収まるよう調整"
+    "BrainのヘッダーアイコンをKinesiologyと同じ46×46pxに統一"
   ]
 }
