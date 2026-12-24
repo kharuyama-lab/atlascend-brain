@@ -402,10 +402,10 @@ button { font-family: inherit; cursor: pointer; }
 .atlas-fixed-panel[data-mobile] .atlas-fixed-panel-header {padding:4px 8px}
 /* ATLASCEND shared brand hierarchy, adapted to the fixed narrow Brain dock. */
 .atlas-fixed-panel:not([data-collapsed]) .atlas-fixed-panel-header {
-  display:grid;grid-template-columns:46px minmax(0,1fr) auto 32px;
+  display:grid;grid-template-columns:46px minmax(0,1fr) auto 32px;grid-template-rows:46px auto;
   column-gap:4px;row-gap:3px;align-items:center;container-type:inline-size;padding-block:6px;
 }
-.atlas-brand-icon {grid-column:1;grid-row:1;width:46px;height:46px;border-radius:0;display:block;object-fit:contain}
+.atlas-brand-icon {grid-column:1;grid-row:1/-1;align-self:center;width:46px;height:46px;border-radius:0;display:block;object-fit:contain}
 .atlas-brand-title {grid-column:2;grid-row:1;min-width:0;display:flex;flex-direction:row;align-items:baseline;gap:5px;white-space:nowrap}
 .atlas-brand-wordmark {font-size:9px;font-weight:750;letter-spacing:.13em;color:var(--ink-faint);line-height:1}
 .atlas-brand-title strong {font-size:32px;font-weight:800;letter-spacing:-.035em;color:var(--ink);line-height:1}
@@ -414,12 +414,13 @@ button { font-family: inherit; cursor: pointer; }
 .atlas-brand-release:hover {background:#244d70}
 .atlas-brand-beta {font-size:11px;font-weight:800;letter-spacing:.08em;color:#e2efff}
 .atlas-brand-version {font-size:9px;font-weight:500;color:#acc8e5}
+.atlas-brand-tagline {grid-column:2/-1;grid-row:2;text-align:left;font-size:10.5px;font-weight:500;line-height:1.2;color:var(--ink-faint);white-space:nowrap;letter-spacing:-.02em}
 @container (max-width: 265px){
   .atlas-brand-title{gap:4px}
   .atlas-brand-wordmark{font-size:7.5px}
   .atlas-brand-title strong{font-size:24px}
+  .atlas-brand-tagline{font-size:9px}
 }
-.atlas-brand-tagline {grid-column:1/-1;grid-row:2;text-align:center;font-size:10.5px;font-weight:500;line-height:1.2;color:var(--ink-faint);white-space:nowrap;letter-spacing:-.02em}
 .atlas-fixed-panel:not([data-collapsed]) .atlas-panel-open {grid-column:4;grid-row:1}
 .atlas-fixed-panel[data-mobile]:not([data-collapsed]) .atlas-fixed-panel-header {grid-template-columns:46px minmax(0,1fr) auto 32px;padding-block:2px;row-gap:1px}
 .atlas-fixed-panel[data-mobile] .atlas-brand-beta {font-size:10px}

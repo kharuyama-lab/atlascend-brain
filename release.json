@@ -1,8 +1,8 @@
 {
-  "version": "0.1.2",
+  "version": "0.1.3",
   "distribution": "link sharing with noindex; no authentication",
   "releaseDate": "2026-12-24",
   "changes": [
-    "BrainのヘッダーアイコンをKinesiologyと同じ46×46pxに統一"
+    "ヘッダーのアイコンを全体の上下中央に配置"
   ]
 }
