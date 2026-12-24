@@ -1,9 +1,8 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "distribution": "link sharing with noindex; no authentication",
   "releaseDate": "2026-12-24",
   "changes": [
-    "ATLASCEND共通ヘッダーデザインとBETA・バージョン表示に更新",
-    "初回の数値バージョン管理・更新履歴を導入"
+    "ATLASCENDとBrainのタイトルを横並びに統一し、狭い画面でも収まるよう調整"
   ]
 }
