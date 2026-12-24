@@ -281,17 +281,16 @@ function ControlPanel(props) {
     <aside ref={props.panelRef} className="glass glass-top-hi atlas-fixed-panel" data-mobile={mobile?'true':undefined} data-collapsed={collapsed?'true':undefined} aria-label="操作パネル">
       <div className="noselect atlas-fixed-panel-header">
         {collapsed ? <button type="button" className="atlas-panel-open" aria-label={panelTitle} aria-expanded={false} title={panelTitle} onClick={()=>setCollapsed(false)}><Icon name={mobile?'chevUp':'chevRight'} size={18}/></button> : <>
-        <img src="atlascend-brain-icon.png" alt="ATLASCEND Brain" draggable={false}
-          style={{ width: 39, height: 39, flex: '0 0 39px', borderRadius: 10, objectFit: 'cover', display: 'block' }} />
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, minWidth: 0, whiteSpace: 'nowrap' }}>
-            <span style={{ fontSize: 8, fontWeight: 750, letterSpacing: '0.13em', color: 'var(--ink-faint)' }}>ATLASCEND</span>
-            <span style={{ fontSize: 21, fontWeight: 800, letterSpacing: '-0.035em', color: 'var(--ink)', lineHeight: 1 }}>Brain</span>
-            <span style={{ fontSize: 8, fontWeight: 800, letterSpacing: '0.03em', padding: '2px 4px', borderRadius: 5, background: 'var(--accent-soft)', color: 'var(--accent)' }}>BETA</span>
-          </div>
-          <div title="On the Shoulders of Giants. Beyond the Atlas."
-            style={{ fontSize: 8, fontWeight: 500, letterSpacing: '-0.025em', color: 'var(--ink-faint)', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>On the Shoulders of Giants. Beyond the Atlas.</div>
+        <img className="atlas-brand-icon" src="atlascend-brain-icon.png" alt="ATLASCEND Brain" draggable={false} />
+        <div className="atlas-brand-title">
+          <span className="atlas-brand-wordmark">ATLASCEND</span>
+          <strong>Brain</strong>
         </div>
+        <a className="atlas-brand-release" href="release-notes.html" target="_blank" rel="noopener" aria-label="BETA v0.1.0 更新履歴" title="更新履歴 / Release notes">
+          <span className="atlas-brand-beta">BETA</span>
+          <span className="atlas-brand-version">v0.1.0</span>
+        </a>
+        <div className="atlas-brand-tagline">On the Shoulders of Giants. Beyond the Atlas.</div>
         <button className="atlas-panel-open" type="button" aria-label={panelTitle} aria-expanded={true} title={panelTitle} onClick={()=>setCollapsed(true)}><Icon name={mobile?'chevDown':'chevLeft'} size={18}/></button>
         </>}
       </div>
