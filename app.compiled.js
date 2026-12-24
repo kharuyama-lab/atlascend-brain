@@ -2835,7 +2835,21 @@ function App() {
     style: {
       color: 'var(--on-stage-soft)'
     }
-  }), "\u30C9\u30E9\u30C3\u30B0\u3067\u56DE\u8EE2\u30FB\u30B9\u30AF\u30ED\u30FC\u30EB\u3067\u62E1\u5927\u7E2E\u5C0F\u30FB\u30AF\u30EA\u30C3\u30AF\u3067\u89E3\u8AAC"), /*#__PURE__*/React.createElement(ControlPanel, {
+  }), "\u30C9\u30E9\u30C3\u30B0\u3067\u56DE\u8EE2\u30FB\u30B9\u30AF\u30ED\u30FC\u30EB\u3067\u62E1\u5927\u7E2E\u5C0F\u30FB\u30AF\u30EA\u30C3\u30AF\u3067\u89E3\u8AAC"), !mobile && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "atlas-desktop-panel-toggle",
+    "data-collapsed": collapsed ? 'true' : undefined,
+    "data-atlas-mode": atlasMode,
+    "aria-controls": "atlas-control-panel",
+    "aria-expanded": !collapsed,
+    "aria-label": collapsed ? '操作パネルを開く' : '操作パネルを折り畳む',
+    title: collapsed ? '操作パネルを開く' : '操作パネルを折り畳む',
+    onClick: () => setCollapsed(v => !v)
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: collapsed ? 'chevRight' : 'chevLeft',
+    size: 18,
+    sw: 2
+  })), /*#__PURE__*/React.createElement(ControlPanel, {
     mode: mode,
     setMode: switchMode,
     atlasMode: atlasMode,

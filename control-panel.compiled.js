@@ -684,6 +684,7 @@ function ControlPanel(props) {
   if (mobile && props.selectedId != null) return null;
   const panelTitle = collapsed ? '操作パネルを開く' : '操作パネルを折り畳む';
   return /*#__PURE__*/React.createElement("aside", {
+    id: "atlas-control-panel",
     ref: props.panelRef,
     className: "glass glass-top-hi atlas-fixed-panel",
     "data-mobile": mobile ? 'true' : undefined,
@@ -715,15 +716,15 @@ function ControlPanel(props) {
     href: "release-notes.html",
     target: "_blank",
     rel: "noopener",
-    "aria-label": "BETA v0.1.3 更新履歴",
+    "aria-label": "BETA v0.1.4 更新履歴",
     title: "更新履歴 / Release notes"
   }, /*#__PURE__*/React.createElement("span", {
     className: "atlas-brand-beta"
   }, "BETA"), /*#__PURE__*/React.createElement("span", {
     className: "atlas-brand-version"
-  }, "v0.1.3")), /*#__PURE__*/React.createElement("div", {
+  }, "v0.1.4")), /*#__PURE__*/React.createElement("div", {
     className: "atlas-brand-tagline"
-  }, "On the Shoulders of Giants. Beyond the Atlas."), /*#__PURE__*/React.createElement("button", {
+  }, "On the Shoulders of Giants. Beyond the Atlas."), mobile && /*#__PURE__*/React.createElement("button", {
     className: "atlas-panel-open",
     type: "button",
     "aria-label": panelTitle,
@@ -731,7 +732,7 @@ function ControlPanel(props) {
     title: panelTitle,
     onClick: () => setCollapsed(true)
   }, /*#__PURE__*/React.createElement(Icon, {
-    name: mobile ? 'chevDown' : 'chevLeft',
+    name: 'chevDown',
     size: 18
   })))), !collapsed && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     style: {

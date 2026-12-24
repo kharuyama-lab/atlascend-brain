@@ -1587,6 +1587,11 @@ function App() {
         </div>
       )}
 
+      {!mobile&&<button type="button" className="atlas-desktop-panel-toggle" data-collapsed={collapsed?'true':undefined} data-atlas-mode={atlasMode}
+        aria-controls="atlas-control-panel" aria-expanded={!collapsed}
+        aria-label={collapsed?'操作パネルを開く':'操作パネルを折り畳む'} title={collapsed?'操作パネルを開く':'操作パネルを折り畳む'}
+        onClick={()=>setCollapsed(v=>!v)}><Icon name={collapsed?'chevRight':'chevLeft'} size={18} sw={2}/></button>}
+
       <ControlPanel
         mode={mode} setMode={switchMode} atlasMode={atlasMode} onAtlasMode={changeAtlasMode}
         mode3Mod={mode3Mod} onMode3Mod={setMode3Mod} mode3CTWindow={mode3CTWindow} onMode3CTWindow={setMode3CTWindow} mode3Guide={mode3Guide} onMode3Guide={setMode3Guide} mode3Position={mode3Position} onMode3Position={setMode3Position} mode3Meta={mode3Meta} onMode3Fit={fitMode3Images} onMode3Reset={resetMode3}

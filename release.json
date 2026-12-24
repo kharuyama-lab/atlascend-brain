@@ -1,8 +1,8 @@
 {
-  "version": "0.1.3",
+  "version": "0.1.4",
   "distribution": "link sharing with noindex; no authentication",
   "releaseDate": "2026-12-24",
   "changes": [
-    "ヘッダーのアイコンを全体の上下中央に配置"
+    "デスクトップの操作パネル折り畳みボタンをKinesiologyと同様にモデル表示領域の左上に配置"
   ]
 }
