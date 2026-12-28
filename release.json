@@ -1,8 +1,8 @@
 {
-  "version": "0.1.4",
+  "version": "0.1.5",
   "distribution": "link sharing with noindex; no authentication",
-  "releaseDate": "2026-12-24",
+  "releaseDate": "2026-12-28",
   "changes": [
-    "デスクトップの操作パネル折り畳みボタンをKinesiologyと同様にモデル表示領域の左上に配置"
+    "Mode 3：3D描画に失敗してもCTの3断面と操作を継続できるように修正"
   ]
 }

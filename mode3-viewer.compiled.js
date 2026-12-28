@@ -778,6 +778,7 @@ function Mode3CTCoordinateGuide({
 }) {
   const canvasRef = React.useRef(null),
     viewRef = React.useRef(null);
+  const [status, setStatus] = React.useState('');
   React.useEffect(() => {
     const canvas = canvasRef.current,
       T = window.THREE;
@@ -854,12 +855,18 @@ function Mode3CTCoordinateGuide({
     }
     const camera = new T.PerspectiveCamera(43, 1, .1, 5000);
     camera.up.set(0, 0, 1);
-    renderer = new T.WebGLRenderer({
-      canvas,
-      antialias: true,
-      powerPreference: 'low-power'
-    });
-    renderer.setClearColor(0x0b1521, 1);
+    // A failed optional 3D guide must not unmount the CT/MRI viewer.
+    try {
+      renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+      renderer.setClearColor(0x0b1521, 1);
+      setStatus('');
+    } catch (error) {
+      renderer?.dispose();
+      scene.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+      viewRef.current = null;
+      setStatus('3D撮像範囲を表示できません。CTの3断面は操作できます。');
+      return;
+    }
     // RAS patient space: +X=R, +Y=A, +Z=S. Labels are projected from
     // actual patient-space axis endpoints, so they follow 3D rotation.
     const directions = [['R', 0, 1, '右'], ['L', 0, -1, '左'], ['A', 1, 1, '前'], ['P', 1, -1, '後'], ['S', 2, 1, '上'], ['I', 2, -1, '下']];
@@ -955,7 +962,7 @@ function Mode3CTCoordinateGuide({
       touchAction: 'none'
     },
     "aria-label": "CT\u60A3\u8005RAS\u5EA7\u6A19\u306E3\u6B21\u5143\u64AE\u50CF\u7BC4\u56F2\u30013\u65AD\u9762\u4F4D\u7F6E\u3001\u65B9\u5411\u30E9\u30D9\u30EB\uFF08R\u53F3\u3001L\u5DE6\u3001A\u524D\u3001P\u5F8C\u3001S\u4E0A\u3001I\u4E0B\uFF09"
-  }), [['R', '右'], ['L', '左'], ['A', '前'], ['P', '後'], ['S', '上'], ['I', '下']].map(([code, ja]) => /*#__PURE__*/React.createElement("span", {
+  }), status && React.createElement("div", {className:"mode3-brain-message", role:"status"}, status), !status && [['R', '右'], ['L', '左'], ['A', '前'], ['P', '後'], ['S', '上'], ['I', '下']].map(([code, ja]) => /*#__PURE__*/React.createElement("span", {
     key: code,
     "data-ct-dir": code,
     className: "mode3-ct-direction",

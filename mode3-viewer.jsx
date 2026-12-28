@@ -274,6 +274,7 @@ function Mode3RegisteredBrain({position,mod,lesion}) {
  * the MNI152 brain (which would suggest a false anatomical correspondence). */
 function Mode3CTCoordinateGuide({position,bounds,lesion}) {
  const canvasRef=React.useRef(null),viewRef=React.useRef(null);
+ const [status,setStatus]=React.useState('');
  React.useEffect(()=>{
   const canvas=canvasRef.current,T=window.THREE;if(!canvas||!T||!bounds)return;
   let dead=false,renderer,observer;let yaw=.65,pitch=.28,scale=1,drag=null;
@@ -300,7 +301,17 @@ function Mode3CTCoordinateGuide({position,bounds,lesion}) {
    g.add(panel);const edges=new T.LineSegments(new T.EdgesGeometry(panel.geometry),new T.LineBasicMaterial({color:[0xb393ee,0xe2a049,0x3cc8df][axis],transparent:true,opacity:.95}));edges.rotation.copy(panel.rotation);g.add(edges);scene.add(g);planes.push(g);
   }
   const camera=new T.PerspectiveCamera(43,1,.1,5000);camera.up.set(0,0,1);
-  renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'low-power'});renderer.setClearColor(0x0b1521,1);
+  // A failed optional 3D guide must not unmount the CT/MRI viewer.
+  try{
+   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'low-power'});
+   renderer.setClearColor(0x0b1521,1);setStatus('');
+  }catch(error){
+   renderer?.dispose();
+   scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
+   viewRef.current=null;
+   setStatus('3D撮像範囲を表示できません。CTの3断面は操作できます。');
+   return;
+  }
   // RAS patient space: +X=R, +Y=A, +Z=S. Labels are projected from
   // actual patient-space axis endpoints, so they follow 3D rotation.
   const directions=[
@@ -335,7 +346,8 @@ function Mode3CTCoordinateGuide({position,bounds,lesion}) {
  React.useEffect(()=>viewRef.current?.update(position),[position]);
  React.useEffect(()=>viewRef.current?.updateLesion(lesion),[lesion]);
  return <div className="mode3-brain-preview"><canvas ref={canvasRef} style={{touchAction:'none'}} aria-label="CT患者RAS座標の3次元撮像範囲、3断面位置、方向ラベル（R右、L左、A前、P後、S上、I下）"/>
-  {[['R','右'],['L','左'],['A','前'],['P','後'],['S','上'],['I','下']].map(([code,ja])=><span key={code} data-ct-dir={code} className="mode3-ct-direction" title={`${ja} (${code})`}>{ja}<small>{code}</small></span>)}
+  {status&&<div className="mode3-brain-message" role="status">{status}</div>}
+  {!status&&[['R','右'],['L','左'],['A','前'],['P','後'],['S','上'],['I','下']].map(([code,ja])=><span key={code} data-ct-dir={code} className="mode3-ct-direction" title={`${ja} (${code})`}>{ja}<small>{code}</small></span>)}
   <div className="mode3-registration-note">患者RAS座標：R右・L左・A前・P後・S上・I下｜CT撮像範囲（脳表形状ではありません）</div></div>;
 }
 
