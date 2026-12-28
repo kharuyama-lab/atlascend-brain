@@ -286,9 +286,9 @@ function ControlPanel(props) {
           <span className="atlas-brand-wordmark">ATLASCEND</span>
           <strong>Brain</strong>
         </div>
-        <a className="atlas-brand-release" href="release-notes.html" target="_blank" rel="noopener" aria-label="BETA v0.1.4 更新履歴" title="更新履歴 / Release notes">
+        <a className="atlas-brand-release" href="release-notes.html" target="_blank" rel="noopener" aria-label="BETA v0.1.5 更新履歴" title="更新履歴 / Release notes">
           <span className="atlas-brand-beta">BETA</span>
-          <span className="atlas-brand-version">v0.1.4</span>
+          <span className="atlas-brand-version">v0.1.5</span>
         </a>
         <div className="atlas-brand-tagline">On the Shoulders of Giants. Beyond the Atlas.</div>
         {mobile&&<button className="atlas-panel-open" type="button" aria-label={panelTitle} aria-expanded={true} title={panelTitle} onClick={()=>setCollapsed(true)}><Icon name="chevDown" size={18}/></button>}
