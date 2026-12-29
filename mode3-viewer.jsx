@@ -420,7 +420,7 @@ function Mode3Viewer({mobile,mod,windowMode,sourceSceneRef,position,setPosition,
  return <section className={'mode3-container'+(mobile?' mobile':'')} aria-label="Mode 3 医用画像MPR">
   <div className="mode3-top"><strong>Mode 3 — 実画像による3平面同期</strong><span>{mod==='ct'?'CT · RAS患者座標（MNI未登録）':mod==='t1'?'ICBM152 MRI T1 · MNI座標':'ICBM152 MRI T2 · MNI座標'}</span></div>
   {mobile&&<div className="mode3-mobile-tabs">{[['brain','3D脳'],['axial','水平'],['coronal','前額'],['sagittal','矢状']].map(([id,label])=><button key={id} type="button" className={activePane===id?'sel':''} onClick={()=>setActivePane(id)}>{label}</button>)}</div>}
-  {(!position||!vol[mod])?<div className="mode3-loading"><strong>CT・MRI実画像を準備しています</strong><p>{error||loading||'画像データの読み込み中'}</p><p>CTは mode3_data/CT-brain.nrrd、MRIはICBM09cの2ファイルをbrain-atlas/に置いてください。架空の画像では代用しません。</p></div>:
+  {(!position||!vol[mod])?(error?<div className="mode3-loading" role="alert"><strong>CT・MRI画像を読み込めませんでした</strong><small>Unable to load CT / MRI images</small><p>{error}</p><button type="button" onClick={()=>location.reload()}>再読み込み</button></div>:<AtlasStartupStatus title="CT・MRI画像を読み込み中" subtitle="Loading CT / MRI images"/>):
   <React.Fragment><div className="mode3-grid">
     <div className={'mode3-tile mode3-brain-tile'+(mobile&&activePane!=='brain'?' mode3-hide':'')}><header><b>{mod==='ct'?'CT撮像範囲（患者RAS座標）':'3D標準脳（ICBM152・MNI座標）'}</b><span>マウス／指で回転</span></header>
       {mod==='ct'?<Mode3CTCoordinateGuide position={position} bounds={bounds} lesion={lesion}/>:<Mode3RegisteredBrain position={position} mod={mod} lesion={lesion}/>}<footer>{mod==='ct'?'CT断面位置は患者RAS座標で正確に連動。MRI標準脳への登録は未完了です。':'MRIの水平・前額・矢状断面と、3D脳上の切断ガイドは同一MNI座標です。'}</footer></div>

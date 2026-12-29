@@ -329,6 +329,7 @@ function App() {
   const [mode, setMode] = React.useState('explore');
   const [sceneReady, setSceneReady] = React.useState(false);
   const [modelProblem, setModelProblem] = React.useState('');
+  const [modelSlow,setModelSlow] = React.useState(false);
   // VR (WebXR beta)
   const [vrSupported, setVrSupported] = React.useState(false);
   const [vrActive, setVrActive] = React.useState(false);
@@ -591,12 +592,14 @@ function App() {
 
   // ---- scene init ----
   React.useEffect(() => {
+    document.getElementById('atlas-preboot')?.remove();
     let s;
     try {
       s = window.BrainScene.create(canvasRef.current, {
       autorotate: t.autorotate,
       onMode2Guide: d=>{const path=mode2GuideRef.current;if(path)path.setAttribute('d',d);},
-      onReady: () => { setSceneReady(true); setModelProblem(''); },
+      onReady: () => { setSceneReady(true); setModelProblem(''); setModelSlow(false); },
+      onSlow:()=>setModelSlow(true),
       onMode1CutStatus:setMode1CutStatus,onMode1LocationStatus:setMode1LocationStatus,
       onError: (msg) => setModelProblem(String(msg)),
       onPick: (id, _mesh, hit) => {
@@ -1320,13 +1323,11 @@ function App() {
                   onClick={()=>sceneRef.current?.orientMode2View?.(code)}>{code}</button>)}
             </span></div>
         </>}
+        {atlasMode!=='imaging'&&modelProblem&&<AtlasStartupStatus title="3Dモデルを表示できません" subtitle="Unable to load anatomy models" error={modelProblem} full={false}/>}
       </div>
       {atlasMode==='imaging' && <Mode3Viewer mobile={mobile} mod={mode3Mod} windowMode={mode3CTWindow} sourceSceneRef={sceneRef} position={mode3Position} setPosition={setMode3Position} onMeta={setMode3Meta} transformRef={mode3View} fitSignal={mode3Fit} lesionEnabled={mode3LesionEnabled} lesionKind={mode3LesionKind} lesionRegion={mode3LesionRegion} lesionTime={mode3LesionTime} lesionView={mode3LesionView}/>}
-      {atlasMode!=='imaging' && modelProblem && <div role="alert" style={{position:'absolute',left:'50%',top:76,transform:'translateX(-50%)',maxWidth:560,zIndex:15,
-        background:'rgba(17,23,36,.95)',color:'#f5d2ca',border:'1px solid #c87866',borderRadius:10,
-        fontSize:12,lineHeight:1.6,padding:'10px 14px',pointerEvents:'none',whiteSpace:'pre-wrap'}}>
-        3Dモデルの読み込みを確認できません：{modelProblem}
-      </div>}
+      {atlasMode!=='imaging'&&!sceneReady&&!modelProblem&&<AtlasStartupStatus slow={modelSlow}/>}
+
 
       {atlasMode==='anatomy' && <aside className="m1-slice-tools glass" aria-label="Mode 1 表示">
         <div className="m1-title">脳の表示 <span className="m1-pilot">左右2列プレビュー</span></div>
@@ -1851,6 +1852,25 @@ function Legend({ groups, layerOn, onPoster, posterBusy, onCopyLink, onZoom, mob
       </div>
     </div>
   );
+}
+
+// Shared startup / failure view for anatomy, pathways and CT/MRI.
+function AtlasStartupStatus({title='3Dモデルを読み込み中',subtitle='Loading anatomy models',slow=false,error='',full=true}) {
+  React.useEffect(()=>{
+    if(!full)return;
+    const root=document.getElementById('root');
+    const previous=root.inert;root.inert=true;
+    return ()=>{root.inert=previous;};
+  },[full]);
+  const view=<div className={'atlas-startup'+(full?'':' atlas-startup-stage')} role={error?'alert':'status'} aria-live="polite" aria-busy={!error}>
+    <img src="atlascend-brain-icon-192.png" width="64" height="64" alt=""/>
+    {!error&&<span className="atlas-startup-spinner" aria-hidden="true"/>}
+    <strong>{title}</strong><small>{subtitle}</small>
+    <p>{error?'通信状況や端末の3D表示環境を確認してください。':slow?'読み込みに時間がかかっています。もうしばらくお待ちください。':'読み込み完了までお待ちください'}</p>
+    {error&&<small className="atlas-startup-detail">{error}</small>}
+    {(error||slow)&&<button type="button" onClick={()=>location.reload()}>再読み込み</button>}
+  </div>;
+  return full?ReactDOM.createPortal(view,document.body):view;
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);

@@ -1811,7 +1811,7 @@
     const draco = new T.DRACOLoader().setDecoderPath(DRACO);
     const loader = new T.GLTFLoader(); loader.setDRACOLoader(draco);
     let loadingNotice = setTimeout(() => {
-      if(!sceneDisposed && !loaded && opts.onError) opts.onError('brain.glb の読み込みが完了していません。Chromeのコンソールを確認してください。');
+      if(!sceneDisposed && !loaded && opts.onSlow) opts.onSlow();
     }, 11000);
     loader.load(URL, (gltf) => {
       if (sceneDisposed) { disposeMeshResources(gltf.scene); return; }

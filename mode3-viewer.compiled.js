@@ -1281,9 +1281,7 @@ function Mode3Viewer({
     type: "button",
     className: activePane === id ? 'sel' : '',
     onClick: () => setActivePane(id)
-  }, label))), !position || !vol[mod] ? /*#__PURE__*/React.createElement("div", {
-    className: "mode3-loading"
-  }, /*#__PURE__*/React.createElement("strong", null, "CT\u30FBMRI\u5B9F\u753B\u50CF\u3092\u6E96\u5099\u3057\u3066\u3044\u307E\u3059"), /*#__PURE__*/React.createElement("p", null, error || loading || '画像データの読み込み中'), /*#__PURE__*/React.createElement("p", null, "CT\u306F mode3_data/CT-brain.nrrd\u3001MRI\u306FICBM09c\u306E2\u30D5\u30A1\u30A4\u30EB\u3092brain-atlas/\u306B\u7F6E\u3044\u3066\u304F\u3060\u3055\u3044\u3002\u67B6\u7A7A\u306E\u753B\u50CF\u3067\u306F\u4EE3\u7528\u3057\u307E\u305B\u3093\u3002")) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }, label))), !position || !vol[mod] ? (error?React.createElement("div",{className:"mode3-loading",role:"alert"},React.createElement("strong",null,"CT・MRI画像を読み込めませんでした"),React.createElement("small",null,"Unable to load CT / MRI images"),React.createElement("p",null,error),React.createElement("button",{type:"button",onClick:()=>location.reload()},"再読み込み")):React.createElement(AtlasStartupStatus,{title:"CT・MRI画像を読み込み中",subtitle:"Loading CT / MRI images"})) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "mode3-grid"
   }, /*#__PURE__*/React.createElement("div", {
     className: 'mode3-tile mode3-brain-tile' + (mobile && activePane !== 'brain' ? ' mode3-hide' : '')

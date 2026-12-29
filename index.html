@@ -10,7 +10,7 @@
   <meta name="keywords" content="3D brain, brain project, most detailed 3D brain, brain anatomy, interactive brain model, neuroanatomy, neuroscience, brain map, white matter tracts, cortex, gyri, sulci, basal ganglia, thalamus, ventricles, circle of Willis, cranial nerves, brainstem, cerebellum, learn neuroanatomy" />
   <meta name="author" content="ATLASCEND educational adaptation; based on the Brain Project by Itay Inbar" />
   <meta name="robots" content="noindex, nofollow, noarchive" />
-  <meta name="application-version" content="0.1.6" />
+  <meta name="application-version" content="0.1.7" />
   <meta name="theme-color" content="#0c1018" />
 
   <!-- Open Graph (Facebook, LinkedIn, Slack, …) -->
@@ -27,13 +27,39 @@
   <link rel="icon" type="image/png" sizes="512x512" href="atlascend-brain-icon-512.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="atlascend-brain-icon-512.png" />
   <link rel="manifest" href="site.webmanifest" />
-  <link rel="stylesheet" href="style.css?v=0.1.6" />
+  <link rel="stylesheet" href="style.css?v=0.1.7" />
 
   <!-- Speed up the third-party model/runtime fetches a touch -->
 
 </head>
 <body>
   <div id="root"></div>
+  <div id="atlas-preboot" class="atlas-startup" role="status" aria-live="polite" aria-busy="true">
+    <img src="atlascend-brain-icon-192.png" width="64" height="64" alt="">
+    <span class="atlas-startup-spinner" aria-hidden="true"></span>
+    <strong>アプリを読み込み中</strong>
+    <small>Loading ATLASCEND Brain</small>
+    <p id="atlas-preboot-message">読み込み完了までお待ちください</p>
+    <button id="atlas-preboot-retry" type="button" onclick="location.reload()" hidden>再読み込み</button>
+  </div>
+  <script>
+    window.setTimeout(function(){
+      if(!document.getElementById('atlas-preboot'))return;
+      document.getElementById('atlas-preboot-message').textContent='起動に時間がかかっています。通信状況をご確認ください。';
+      document.getElementById('atlas-preboot-retry').hidden=false;
+    },25000);
+    window.addEventListener('error',function(e){
+      var overlay=document.getElementById('atlas-preboot');
+      if(!overlay||!e.target||e.target.tagName!=='SCRIPT')return;
+      overlay.setAttribute('role','alert');
+      overlay.setAttribute('aria-busy','false');
+      overlay.querySelector('.atlas-startup-spinner').hidden=true;
+      overlay.querySelector('strong').textContent='起動ファイルの読み込みに失敗しました';
+      overlay.querySelector('small').textContent='Unable to load application';
+      document.getElementById('atlas-preboot-message').textContent='通信状況を確認して再読み込みしてください。';
+      document.getElementById('atlas-preboot-retry').hidden=false;
+    },true);
+  </script>
 
   <!-- Three.js (global build) + GLTF/Draco loaders for the real specimen -->
   <script src="./vendor/client/three.min.js"></script>
@@ -87,7 +113,7 @@
   <script src="mode2-cord-roots.js?v=64"></script>
   <script src="mode2-cord-section-review.js?v=64"></script>
   <script src="mode2-anatomy-labels.js?v=78"></script>
-  <script src="scene.js?v=78"></script>
+  <script src="scene.js?v=0.1.7"></script>
   <script src="mode3-imaging.js"></script>
   <!-- Local educational prototype: original analytics integration intentionally disabled. -->
 
@@ -96,11 +122,11 @@
   <script src="components.compiled.js"></script>
   <script src="layers-tree.compiled.js"></script>
   <script src="mode2-panel.compiled.js?v=69"></script>
-  <script src="control-panel.compiled.js?v=0.1.6"></script>
+  <script src="control-panel.compiled.js?v=0.1.7"></script>
   <script src="selection-card.compiled.js?v=36"></script>
   <script src="narration.compiled.js"></script>
   <script src="lessons.compiled.js"></script>
-  <script src="mode3-viewer.compiled.js?v=68"></script>
-  <script src="app.compiled.js?v=0.1.6"></script>
+  <script src="mode3-viewer.compiled.js?v=0.1.7"></script>
+  <script src="app.compiled.js?v=0.1.7"></script>
 </body>
 </html>
