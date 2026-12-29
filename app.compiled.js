@@ -652,6 +652,7 @@ function App() {
   const [mode, setMode] = React.useState('explore');
   const [sceneReady, setSceneReady] = React.useState(false);
   const [modelProblem, setModelProblem] = React.useState('');
+  const [modelSlow,setModelSlow] = React.useState(false);
   // VR (WebXR beta)
   const [vrSupported, setVrSupported] = React.useState(false);
   const [vrActive, setVrActive] = React.useState(false);
@@ -1008,6 +1009,7 @@ function App() {
 
   // ---- scene init ----
   React.useEffect(() => {
+    document.getElementById('atlas-preboot')?.remove();
     let s;
     try {
       s = window.BrainScene.create(canvasRef.current, {
@@ -1019,7 +1021,9 @@ function App() {
         onReady: () => {
           setSceneReady(true);
           setModelProblem('');
+          setModelSlow(false);
         },
+        onSlow:()=>setModelSlow(true),
         onMode1CutStatus: setMode1CutStatus,
         onMode1LocationStatus: setMode1LocationStatus,
         onError: msg => setModelProblem(String(msg)),
@@ -2278,7 +2282,7 @@ function App() {
     title: label + 'から見る',
     "aria-label": label + 'から見る',
     onClick: () => sceneRef.current?.orientMode2View?.(code)
-  }, code)))))), atlasMode === 'imaging' && /*#__PURE__*/React.createElement(Mode3Viewer, {
+  }, code))))), atlasMode !== 'imaging' && modelProblem && React.createElement(AtlasStartupStatus,{title:"3Dモデルを表示できません",subtitle:"Unable to load anatomy models",error:modelProblem,full:false})), atlasMode === 'imaging' && /*#__PURE__*/React.createElement(Mode3Viewer, {
     mobile: mobile,
     mod: mode3Mod,
     windowMode: mode3CTWindow,
@@ -2293,26 +2297,7 @@ function App() {
     lesionRegion: mode3LesionRegion,
     lesionTime: mode3LesionTime,
     lesionView: mode3LesionView
-  }), atlasMode !== 'imaging' && modelProblem && /*#__PURE__*/React.createElement("div", {
-    role: "alert",
-    style: {
-      position: 'absolute',
-      left: '50%',
-      top: 76,
-      transform: 'translateX(-50%)',
-      maxWidth: 560,
-      zIndex: 15,
-      background: 'rgba(17,23,36,.95)',
-      color: '#f5d2ca',
-      border: '1px solid #c87866',
-      borderRadius: 10,
-      fontSize: 12,
-      lineHeight: 1.6,
-      padding: '10px 14px',
-      pointerEvents: 'none',
-      whiteSpace: 'pre-wrap'
-    }
-  }, "3D\u30E2\u30C7\u30EB\u306E\u8AAD\u307F\u8FBC\u307F\u3092\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\uFF1A", modelProblem), atlasMode === 'anatomy' && /*#__PURE__*/React.createElement("aside", {
+  }), atlasMode !== 'imaging' && !sceneReady && !modelProblem && React.createElement(AtlasStartupStatus,{slow:modelSlow}), atlasMode === 'anatomy' && /*#__PURE__*/React.createElement("aside", {
     className: "m1-slice-tools glass",
     "aria-label": "Mode 1 \u8868\u793A"
   }, /*#__PURE__*/React.createElement("div", {
@@ -3533,4 +3518,22 @@ function Legend({
     size: 14
   }), " ", autorotate ? 'Spinning' : 'Spin')));
 }
+// Shared startup / failure view for anatomy, pathways and CT/MRI.
+function AtlasStartupStatus({title='3Dモデルを読み込み中',subtitle='Loading anatomy models',slow=false,error='',full=true}) {
+  React.useEffect(()=>{
+    if(!full)return;
+    const root=document.getElementById('root');
+    const previous=root.inert;root.inert=true;
+    return ()=>{root.inert=previous;};
+  },[full]);
+  const view=React.createElement("div",{className:'atlas-startup'+(full?'':' atlas-startup-stage'),role:error?'alert':'status',"aria-live":"polite","aria-busy":!error},
+    React.createElement("img",{src:"atlascend-brain-icon-192.png",width:64,height:64,alt:""}),
+    !error&&React.createElement("span",{className:"atlas-startup-spinner","aria-hidden":"true"}),
+    React.createElement("strong",null,title),React.createElement("small",null,subtitle),
+    React.createElement("p",null,error?'通信状況や端末の3D表示環境を確認してください。':slow?'読み込みに時間がかかっています。もうしばらくお待ちください。':'読み込み完了までお待ちください'),
+    error&&React.createElement("small",{className:"atlas-startup-detail"},error),
+    (error||slow)&&React.createElement("button",{type:"button",onClick:()=>location.reload()},"再読み込み"));
+  return full?ReactDOM.createPortal(view,document.body):view;
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(/*#__PURE__*/React.createElement(App, null));
