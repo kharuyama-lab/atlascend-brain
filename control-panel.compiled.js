@@ -716,13 +716,13 @@ function ControlPanel(props) {
     href: "release-notes.html",
     target: "_blank",
     rel: "noopener",
-    "aria-label": "BETA v0.1.5 更新履歴",
+    "aria-label": "BETA v0.1.6 更新履歴",
     title: "更新履歴 / Release notes"
   }, /*#__PURE__*/React.createElement("span", {
     className: "atlas-brand-beta"
   }, "BETA"), /*#__PURE__*/React.createElement("span", {
     className: "atlas-brand-version"
-  }, "v0.1.5")), /*#__PURE__*/React.createElement("div", {
+  }, "v0.1.6")), /*#__PURE__*/React.createElement("div", {
     className: "atlas-brand-tagline"
   }, "On the Shoulders of Giants. Beyond the Atlas."), mobile && /*#__PURE__*/React.createElement("button", {
     className: "atlas-panel-open",

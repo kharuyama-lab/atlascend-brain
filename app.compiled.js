@@ -3349,7 +3349,9 @@ function Legend({
   // "Try in VR (beta)" pill - only rendered when the browser reports immersive-vr
   // support (i.e. a real headset/VR browser like the Quest browser), so it never
   // shows on a plain desktop. Sits in this bottom-right (mobile: top-right) row.
-  const vrBtn = vrSupported ? /*#__PURE__*/React.createElement("button", {
+  // Temporarily hide the unverified immersive feature; keep the implementation for future testing.
+  const showExperimentalVR = false;
+  const vrBtn = showExperimentalVR && vrSupported ? /*#__PURE__*/React.createElement("button", {
     onClick: vrActive ? onExitVR : onEnterVR,
     className: "glass",
     style: vrActive ? {
